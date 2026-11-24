@@ -46,7 +46,7 @@ lv_obj_t *ui_arc(lv_obj_t *parent, int cx, int cy, int r, int width, ui_col_t c,
 void      ui_arc_set(lv_obj_t *arc, float a0, float a1);       /* a1 <= a0 draws nothing */
 
 /* pointy-top hexagon outline with sharp (mitred) corners */
-lv_obj_t *ui_hex(lv_obj_t *parent, int cx, int cy, int r, int width, ui_col_t c);
+lv_obj_t *ui_hex(lv_obj_t *parent, float cx, float cy, int r, int width, ui_col_t c);
 void      ui_hex_style(lv_obj_t *hex, int width, ui_col_t c);
 
 /* 45-degree hazard stripes clipped to the rectangle */

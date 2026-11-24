@@ -272,8 +272,8 @@ static void arc_draw(lv_event_t *e)
     d.center.y = a->cy;
     d.radius = (uint16_t)(a->r + (a->width + 1) / 2);     /* LVGL wants the outer radius */
     d.width = a->width;
-    d.start_angle = a->a0;
-    d.end_angle = a->a1;
+    d.start_angle = fmodf(a->a0, 360.0f);              /* LVGL wants 0..360 and wraps when end < start */
+    d.end_angle = fmodf(a->a1, 360.0f);
     d.color = ui_col(a->c);
     d.opa = LV_OPA_COVER;
     d.rounded = 0;
@@ -297,7 +297,7 @@ void ui_arc_set(lv_obj_t *arc, float a0, float a1)
 
 /* ------------------------------------------------------------------ hexagon */
 
-typedef struct { int cx, cy, r, width; ui_col_t c; } hex_t;
+typedef struct { float cx, cy; int r, width; ui_col_t c; } hex_t;
 
 static void hex_draw(lv_event_t *e)
 {
@@ -323,7 +323,9 @@ static void hex_draw(lv_event_t *e)
 
     /* LVGL lines have square ends, which leaves a notch at each corner. Fill each corner with a
      * small triangle whose two outer edges continue the outer edges of the strokes: a mitre join. */
-    float ro = h->r + (h->width / 2.0f) / cosf(30 * DEG);     /* corner radius of the outer outline */
+    /* corner radius of the outer outline, less half a pixel: LVGL's thick lines sit that much
+     * inside the ideal stroke, and a patch that pokes out past them shows as a nub */
+    float ro = h->r + (h->width / 2.0f) / cosf(30 * DEG) - 0.5f;
     float back = h->width * 1.4f;                              /* how far the patch runs along each edge */
     float ox[6], oy[6];
     for (int k = 0; k < 6; k++) {
@@ -346,11 +348,11 @@ static void hex_draw(lv_event_t *e)
     }
 }
 
-lv_obj_t *ui_hex(lv_obj_t *parent, int cx, int cy, int r, int width, ui_col_t c)
+lv_obj_t *ui_hex(lv_obj_t *parent, float cx, float cy, int r, int width, ui_col_t c)
 {
     hex_t *h;
     int ro = r + 8;
-    lv_obj_t *o = custom(parent, cx - ro, cy - ro, 2 * ro, 2 * ro, hex_draw, sizeof *h, (void **)&h);
+    lv_obj_t *o = custom(parent, (int)cx - ro, (int)cy - ro, 2 * ro + 1, 2 * ro + 1, hex_draw, sizeof *h, (void **)&h);
     h->cx = cx; h->cy = cy; h->r = r; h->width = width; h->c = c;
     return o;
 }

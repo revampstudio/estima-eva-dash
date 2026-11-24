@@ -88,7 +88,7 @@ void scr_normal_create(lv_obj_t *p)
     n.head = ui_text(p, 16, 28, UI_START, &font_bc600_22, UI_O, "");
     n.head_right = ui_text(p, 784, 28, UI_END, &font_bc600_22, UI_WH, "ESTIMA // SYSTEM");
     n.band = ui_rect(p, 0, 0, 800, 36, UI_O);
-    n.band_txt = ui_text(p, 16, 27, UI_START, &font_bc700_26, UI_K, "");
+    n.band_txt = ui_text(p, 16, 27, UI_START, &font_bc600_26, UI_K, "");
 
     /* RPM strip: 35 segments of 200 r/min, red from 5800, scale underneath */
     n.rpmbar = ui_segbar(p, 16, 40, 768, 28, RPM_N, 4, UI_O, UI_R, RPM_RED_FROM);

@@ -32,7 +32,7 @@
 /* fonts: the dashboard brings its own; Montserrat 14 is only for the simulator's help overlay */
 #define LV_FONT_MONTSERRAT_14 1
 #define LV_FONT_DEFAULT &lv_font_montserrat_14
-#define LV_USE_FONT_COMPRESSED 1                /* [device] lv_font_conv output is compressed */
+#define LV_USE_FONT_COMPRESSED 0                /* fonts are converted with --no-compress */
 #define LV_USE_FONT_PLACEHOLDER 0
 
 /* the dashboard is labels plus custom-drawn objects: no themes, layouts or stock widgets */

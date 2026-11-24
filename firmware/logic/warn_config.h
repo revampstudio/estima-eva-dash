@@ -1,7 +1,7 @@
 /* warn_config.h - EVERY number the warning logic uses lives in this one file:
  * thresholds, hysteresis clear-points, hold times, levels, priorities, sound yes/no.
  * The table in README.md ("Warning rules") mirrors this file; change both together
- * (`build/dash_rules` prints the README table from this header).
+ * (`build/sim/dash_rules` prints the priority, level, hold and sound columns).
  *
  * The 2AZ-FE figures are starting values from docs/RESEARCH-2026-11-10.md and are not
  * verified on the car. Tune here, nowhere else.

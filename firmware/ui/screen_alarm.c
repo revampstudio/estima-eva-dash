@@ -11,13 +11,13 @@ void scr_alarm_create(lv_obj_t *p)
     ui_blink_add(top, 1000, 0);
     ui_blink_add(bot, 1000, 0);
 
-    lv_obj_t *em = ui_text(p, 177, 76, UI_MIDDLE, &font_bc700_44, UI_WH, "EMERGENCY");
+    lv_obj_t *em = ui_text(p, 177, 76, UI_MIDDLE, &font_bc600_44, UI_WH, "EMERGENCY");
     ui_blink_add(em, 500, 0);
     ui_rect(p, 24, 91, 306, 3, UI_R);
     lv_obj_t *jp = ui_text(p, 24, 126, UI_START, &font_jp_20, UI_R, "冷却水温");
     lv_obj_update_layout(jp);
     ui_text(p, 24 + ui_text_width(&font_jp_20, "冷却水温") + 8, 126, UI_START, &font_bc600_24, UI_R, "COOLANT OVERHEAT");
-    a.num = ui_text(p, 252, 266, UI_END, &font_bc700_156, UI_WH, "");
+    a.num = ui_text(p, 252, 266, UI_END, &font_bc600_156, UI_WH, "");
     ui_text(p, 262, 266, UI_START, &font_bc600_44, UI_WH, DEGC);
     ui_rect(p, 24, 289, 306, 3, UI_R);
 

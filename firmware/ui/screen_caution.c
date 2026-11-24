@@ -6,17 +6,17 @@
 void caution_page_create(lv_obj_t *p, caution_page_t *c, ui_col_t status_col)
 {
     ui_rect(p, 0, 0, 800, 44, UI_O);
-    ui_text(p, 16, 32, UI_START, &font_bc700_28, UI_K, "CAUTION // 注意");
-    ui_text(p, 784, 32, UI_END, &font_bc700_28, UI_K, "ESTIMA // SYSTEM");
+    ui_text(p, 16, 32, UI_START, &font_bc600_28, UI_K, "CAUTION // 注意");
+    ui_text(p, 784, 32, UI_END, &font_bc600_28, UI_K, "ESTIMA // SYSTEM");
 
     lv_obj_t *hex = ui_hex(p, 120, 236, 84, 6, UI_O);
-    c->big = ui_text(p, 120, 282, UI_MIDDLE, &font_bc700_130, UI_O, "!");
+    c->big = ui_text(p, 120, 282, UI_MIDDLE, &font_bc600_130, UI_O, "!");
     ui_blink_add(hex, 1000, 0);
     ui_blink_add(c->big, 1000, 0);
     c->jp = ui_text(p, 120, 372, UI_MIDDLE, &font_jp_32, UI_O, "");
     c->sub = ui_text(p, 120, 402, UI_MIDDLE, &font_bc600_22, UI_O, "");
 
-    c->heading = ui_text(p, 240, 100, UI_START, &font_bc700_36, UI_R, "");
+    c->heading = ui_text(p, 240, 100, UI_START, &font_bc600_36, UI_R, "");
     ui_rect(p, 240, 113, 536, 3, UI_R);
     c->line1 = ui_text(p, 240, 390, UI_START, &font_bc600_22, UI_WH, "");
     c->line2 = ui_text(p, 240, 418, UI_START, &font_bc600_20, UI_O, "");
@@ -39,7 +39,7 @@ void scr_lowbatt_create(lv_obj_t *p)
     ui_text_set(lb.c.jp, "電圧低下");
     ui_text_set(lb.c.sub, "VOLTAGE LOW");
     ui_text_set(lb.c.heading, "BATTERY VOLTAGE LOW");
-    lb.num = ui_text(p, 610, 272, UI_END, &font_bc700_176, UI_WH, "");
+    lb.num = ui_text(p, 610, 272, UI_END, &font_bc600_176, UI_WH, "");
     ui_text(p, 624, 272, UI_START, &font_bc600_64, UI_WH, "V");
 
     /* 10..16 V in 24 segments; the ones below the limit are red */
@@ -78,7 +78,7 @@ void scr_dtc_create(lv_obj_t *p)
     caution_page_create(p, &ce.c, UI_O);
     ui_text_set(ce.c.jp, "故障記録");
     ui_text_set(ce.c.sub, "FAULT CODES");
-    ce.code = ui_text(p, 240, 262, UI_START, &font_bc700_160, UI_WH, "");
+    ce.code = ui_text(p, 240, 262, UI_START, &font_bc600_160, UI_WH, "");
     ce.of = ui_text(p, 776, 176, UI_END, &font_bc600_30, UI_O, "");
     ce.next_lbl = ui_text(p, 776, 226, UI_END, &font_bc600_30, UI_O, "NEXT");
     ce.next = ui_text(p, 776, 262, UI_END, &font_bc600_36, UI_O, "");

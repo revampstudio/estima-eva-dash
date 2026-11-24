@@ -23,7 +23,6 @@ FRAMES = [("s1", "BOOT"), ("s2", "NORMAL"), ("s3", "COOLANT_CAUTION"), ("s4", "C
 
 FONTS = """<style>
 @font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url("%(src)s/BarlowCondensed-SemiBold.ttf"); }
-@font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url("%(src)s/BarlowCondensed-Bold.ttf"); }
 @font-face { font-family: "Noto Serif JP"; font-weight: 900; src: url("%(work)s/NotoSerifJP-Black.ttf"); }
 .blink, .blink-fast { animation: none !important; }
 </style>

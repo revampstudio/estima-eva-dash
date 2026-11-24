@@ -34,6 +34,9 @@ int         round_i(float v);
 const char *dtc_meaning(uint16_t code);                         /* short plain-English meaning */
 
 #define DEGC "\xC2\xB0" "C"      /* "°C" */
-#define GAP5 "     "             /* the mock-up's five-space gap in summary lines */
+/* The mock-up's five-space gap in its summary lines. Every second one is a no-break space,
+ * which the font generator rounds the other way (4 px / 5 px at 20 px size), so the gap is
+ * 22 px against the browser's 22.5 instead of 20 or 25. */
+#define GAP5 " \xC2\xA0 \xC2\xA0 "
 
 #endif

@@ -186,6 +186,7 @@ static void advance(uint32_t dt)
 
 int main(int argc, char **argv)
 {
+    setvbuf(stdout, NULL, _IOLBF, 0);
     lv_init();
     lv_tick_set_cb(SDL_GetTicks);
     s_disp = lv_sdl_window_create(800, 480);

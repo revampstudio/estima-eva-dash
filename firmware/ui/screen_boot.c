@@ -24,7 +24,7 @@ void scr_boot_create(lv_obj_t *p)
     ui_text(p, 784, 28, UI_END, &font_bc600_22, UI_O, "VER 0.2");
     ui_rect(p, 16, 40, 768, 1, UI_O);
 
-    ui_text(p, 16, 108, UI_START, &font_bc700_64, UI_WH, "ESTIMA // SYSTEM");
+    ui_text(p, 16, 108, UI_START, &font_bc600_64, UI_WH, "ESTIMA // SYSTEM");
     ui_text(p, 16, 138, UI_START, &font_bc600_20, UI_O, "ACR30W ENGINE MONITOR // 2AZ-FE");
 
     for (int i = 0; i < N; i++) {
@@ -39,9 +39,9 @@ void scr_boot_create(lv_obj_t *p)
 
     const int cx = 612, cy = 236, dx = 97, dy = 84, r = 56 - 5;
     for (int i = 0; i < N; i++) {
-        int x = cx + (int)(s_cell[i].fx * dx + (s_cell[i].fx < 0 ? -0.5f : 0.5f)), y = cy + (int)(s_cell[i].fy * dy);
-        if (s_cell[i].fx == 0) x = cx;
-        b.hex[i] = ui_hex(p, x, y, r, 1, UI_O);
+        float hx = cx + s_cell[i].fx * dx;                    /* 563.5 etc: the mock-up's half-pixel centres */
+        int x = (int)(hx + 0.5f), y = cy + (int)(s_cell[i].fy * dy);
+        b.hex[i] = ui_hex(p, hx, (float)y, r, 1, UI_O);
         b.cell_name[i] = ui_text(p, x, y + 2, UI_MIDDLE, &font_bc600_22, UI_O, s_cell[i].name);
         b.cell_st[i] = ui_text(p, x, y + 24, UI_MIDDLE, &font_bc600_16, UI_O, "- -");
         ui_blink_add(b.hex[i], 1000, 0);

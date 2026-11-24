@@ -2,19 +2,150 @@
 
 NERV-style engine dashboard for a 2002 Toyota Estima (ACR30W).
 
-Status: design stage. No hardware bought yet.
+Status: the UI is written in LVGL and runs in a Mac simulator. No hardware bought yet; nothing has run on a real board or a real car.
 
-## Plan (24 Nov 2026)
-- Screen and brain in one: a 5-inch 800x480 ESP32-S3 display board, programmed over USB-C, UI drawn with LVGL.
+## Try it
+
+```
+git submodule update --init --depth 1      # LVGL v9.6.0, pinned
+./run-sim.sh                               # builds and opens the 800x480 simulator
+./run-sim.sh --export                      # rewrites ui/lvgl-screens/*.png, no window
+./run-tests.sh                             # unit tests of the warning state machine
+```
+
+Needs cmake, a C compiler and SDL2 (`brew install cmake sdl2 pkg-config`; Homebrew's `sdl2-compat` also works). The tests need only cmake and the compiler.
+
+To look through every screen without building anything, open `ui/parity.html`: the HTML design on the left, the LVGL render on the right, for every state.
+
+### Simulator keys
+
+| Key | What it does |
+|---|---|
+| Left / Right | Previous / next state (gallery: every state, held at its reference picture, blinking live) |
+| 1 | Scenario: cold start |
+| 2 | Scenario: normal drive |
+| 3 | Scenario: overheat climb and recovery |
+| 4 | Scenario: alternator failure |
+| 5 | Scenario: link loss and reconnect |
+| 6 | Scenario: several faults at once |
+| 0 | Manual mode with healthy values |
+| Q / A | RPM up / down 100 |
+| W / S | Speed up / down 5 km/h |
+| E / D | Coolant up / down 1 °C |
+| R / F | Battery up / down 0.1 V |
+| T / G | Intake air up / down 5 °C |
+| Y / U | Fuel trim up (lean) / down (rich) 2 % |
+| I | Engine off / on |
+| L | OBD link on / off |
+| X | Coolant sensor on / off |
+| Z | Throttle sensor on / off |
+| O | O2 sensor stuck / switching |
+| C | Stored fault codes: none, one, two |
+| P | Pending fault code on / off |
+| M | Misfire code on / off |
+| Space | Pause |
+| + / - | Time x1, x4, x16 |
+| B | Reboot (power cycle) |
+| H | Key list on screen |
+| Esc | Quit |
+
+Hold Shift with a value key for ten times the step. Any value key switches to manual mode and keeps the current values. Scenarios loop. The simulator has no audio; the terminal prints which sound the device would play and when.
+
+## Layout
+
+- `firmware/logic/` the warning state machine and the `car_data_t` struct it reads. Plain C, no LVGL.
+- `firmware/ui/` the screens, in portable LVGL v9 C. No SDL or platform calls.
+- `firmware/fonts/` LVGL fonts made by `tools/gen_fonts.py`; source fonts and their licences in `firmware/fonts/src/`.
+- `sim/` the Mac platform layer (LVGL's SDL driver), the headless PNG exporter, made-up car data, and the simulator's `lv_conf.h`.
+- `tests/` unit tests of the state machine.
+- `tools/` font conversion, HTML reference capture, comparison helpers. The Python ones need `python3 -m venv build/venv && build/venv/bin/pip install pillow fonttools opentype-feature-freezer`; font conversion also needs Node (npx).
+- `ui/` the HTML mock-ups (design reference), `ref-screens/` (the mock-up captured with headless Chrome), `lvgl-screens/` (the LVGL renders) and `parity.html`.
+- `third_party/lvgl` LVGL, a git submodule pinned at v9.6.0.
+- `docs/` research notes.
+- `sounds/` put your own audio clips here. Nothing copyrighted is kept in this repo.
+
+The firmware entry points are three calls: `dash_ui_init()` once at start, then `warn_update()` and `dash_ui_update()` every tick. The simulator fills `car_data_t` now; the ELM327 code will fill the same struct later.
+
+## Warning rules
+
+Every number below lives in one file, `firmware/logic/warn_config.h`. Change it there and mirror it here (`build/sim/dash_rules` prints the priority, level, hold and sound columns from the header).
+
+| Priority | State | Starts when | Clears when | Hold | Level | How it shows | Sound |
+|---|---|---|---|---|---|---|---|
+| layer | Link lost | No reply from the adapter for 3 s | First reply | none | Caution | Orange band, values dashed (v2 screen 11) | Once |
+| 1 | Coolant alarm | Coolant 110 °C or more | Below 107 °C | 2 s | Alarm | Full screen, red (v2 screen 4) | Repeats |
+| 2 | Over-voltage | Battery above 15.0 V | 14.8 V or less | 2 s | Alarm | Red band (v2 screen 8) | Once |
+| 3 | Over-rev | Above 6000 r/min | Below 5800 r/min | none | Alarm | Red band, red segments blink (v2 screen 10) | Repeats |
+| 4 | Misfire code | Stored or pending P0300 to P0304 | Code gone | none | Alarm | Red band (new) | Once |
+| 5 | Coolant caution | Coolant 105 °C or more | Below 102 °C | 2 s | Caution | Orange band (v2 screen 3) | Once |
+| 6 | Charging fault | Above 500 r/min and battery under 13.2 V | 13.4 V or more, or engine stopped | 5 s | Caution | Orange band (v2 screen 7) | Once |
+| 7 | Low battery, engine off | Under 50 r/min and battery under 11.8 V | 12.0 V or more, or engine started | 2 s | Caution | Full screen, orange (v2 screen 6) | Once |
+| 8 | Cold engine over-rev | Coolant under 60 °C and above 3000 r/min | Below 2800 r/min, or coolant 62 °C | 1 s | Caution | Orange band, marker at 3000 (new) | Once |
+| 9 | Intake air hot | Intake air 70 °C or more | Below 65 °C | 5 s | Caution | Orange band, value in lower-right tile (new) | Once |
+| 10 | Throttle sensor fault | Throttle reading missing, under 1 % or over 99 % | Valid reading | 2 s | Caution | Orange band, "---" in lower-right tile (new) | Once |
+| 11 | O2 sensor not switching | Warm running engine, O2 voltage stays on one side of 0.45 V | First switch | 90 s | Caution | Orange band, value in lower-right tile (new) | Once |
+| 12 | Fuel trim lean | Short + long term trim +25 % or more, warm running engine | Below +20 % | 10 s | Caution | Orange band, value in lower-right tile (new) | Once |
+| 13 | Fuel trim rich | Short + long term trim -25 % or less, warm running engine | Above -20 % | 10 s | Caution | Orange band, value in lower-right tile (new) | Once |
+| 14 | Check engine | One or more stored fault codes | No stored codes | none | Caution | Full screen, orange, one code every 4 s (v2 screen 9) | Once per new code |
+| 15 | Sensor fault | Coolant, RPM, speed or battery value missing or implausible for 2 s | Value back | none | Caution | Orange band, "---" in that tile (v2 screen 12) | No |
+| 16 | Speed chime | 105 km/h or more | Below 100 km/h | none | Info | Header and status text (new) | Repeats |
+| 17 | Pending fault codes | A pending code that is not also stored | No such code | none | Info | Header and status text with the code (new) | No |
+| 18 | Engine cold | Above 500 r/min and coolant under 60 °C | 62 °C or more, or engine stopped | none | Info | Header and status text, marker at 3000 (v2 screen 5) | No |
+| 19 | Long idle | Above 500 r/min and under 1 km/h | 3 km/h or more, or engine stopped | 10 min | Info | Header and status text (new) | No |
+
+With the start-up self-check and normal driving that makes 22 states. Also in the header: the self-check times (boot screen for at least 3 s, gives up after 20 s), the plausibility window of every value, and "warm" for the fuel trim and O2 checks (coolant 70 °C).
+
+How the rules combine:
+
+- The lowest priority number owns the screen: alarm, then caution, then info. Every other active state stays remembered and takes over when the one above it clears.
+- Link lost is a layer over everything. While the adapter is silent nothing else is judged, started or cleared, and no alarm sounds on stale values. States that were active are kept and are judged again on the first fresh reply. This follows v2's note ("while the link is lost the other states cannot be judged"); v2's table had link lost at priority 4, below the three alarms.
+- Sensor fault is a layer too: a missing value shows "---" in its tile at once, whichever state owns the screen. A drop-out shorter than 2 s freezes the rules that use the value; after 2 s those rules clear and sensor fault is raised.
+- A value the ECU never offers (not in its supported list) is never a fault; the rules that need it simply do not fire.
+- Nothing is judged during the start-up self-check.
+
+Not verified on the car: every 2AZ-FE threshold, and whether this ECU answers the intake air, throttle, fuel trim and O2 requests at all. Check engine keeps the full screen for as long as a code is stored, as v2 draws it; on the road that may want a time limit.
+
+## Fonts
+
+- Barlow Condensed SemiBold and Noto Serif JP (weight 900), both SIL Open Font License. Licences are in `firmware/fonts/src/`.
+- Converted with LVGL's own converter, `lv_font_conv` 1.5.3 (via npx), 4 bits per pixel, by `tools/gen_fonts.py`. The kanji font is subset to the 69 kanji the UI uses; large sizes hold digits and a few symbols only.
+- The mock-up asks for weight 700 in places, but its CSS overrides that, so the browser draws everything in SemiBold. The LVGL fonts match what the browser draws.
+- Established tools do the conversion (pyftfeatfreeze for tabular digits, fontTools for the weight-900 instance and the kanji subset). Two small steps are hand-rolled and marked as such in the script: the design's 0.5 px letter-spacing is baked into the advance widths in whole pixels, and glyph edges go through a gamma curve so text has the weight Chrome gives it.
+
+## Memory estimate (ESP32-S3, 8 MB PSRAM, 16 MB flash)
+
+Measured on the Mac build unless marked as an estimate. Nothing has been measured on a board.
+
+| Item | Size | Where |
+|---|---|---|
+| Framebuffers, 800x480 RGB565, two (tear-free RGB panel) | 1.54 MB (768 kB each) | PSRAM |
+| LVGL heap, all 5 screen layouts built, peak while drawing | 102 kB measured on 64-bit; budget 192 kB | PSRAM or internal |
+| Fonts, 26 sizes, uncompressed 4 bpp | 605 kB | flash |
+| UI and state machine code | 48 kB on arm64 | flash |
+| LVGL library with this configuration | about 300 kB (estimate) | flash |
+| ESP-IDF, WiFi and TCP stack | about 1 MB flash, 60 to 100 kB internal RAM (estimate) | both |
+
+Total: about 1.8 MB of the 8 MB PSRAM and about 2 MB of the 16 MB flash. Both fit with a wide margin.
+
+Risks and how to cut them:
+
+- Frame rate, not memory, is the likely limit. Framebuffers in PSRAM are slow to write, and RGB panels can flicker while WiFi or flash is busy. Use the board vendor's bounce-buffer setting and LVGL direct mode; the UI already redraws only what changed.
+- If two framebuffers cost too much speed, one framebuffer plus a partial draw buffer of about 1/10 screen (77 kB) saves 690 kB, at the price of possible tearing.
+- Fonts can drop to roughly half by converting with compression (remove `--no-compress` in `tools/gen_fonts.py` and set `LV_USE_FONT_COMPRESSED 1`), at the cost of slower text drawing. The gamma step then has to go.
+- The largest fonts are the 190 px kanji (4 glyphs) and the 160 to 176 px digits; each is 40 to 90 kB.
+
+## Parity with the HTML design
+
+`tools/render_ref.py` captures each v2 frame with headless Chrome (same font files as the LVGL fonts, blinking frozen with everything shown). `./run-sim.sh --export` writes the LVGL renders. `tools/make_parity.py` builds `ui/parity.html`, which also lists every known difference and why.
+
+## Credits and limits
+
+Look inspired by the MIT-licensed [idrive7-EVAHUD](https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD). UI library: [LVGL](https://github.com/lvgl/lvgl) (MIT). No NERV logo, anime artwork, anime audio or commercial fonts are included, and none should be committed.
+
+## Hardware plan (24 Nov 2026)
+
+- Screen and brain in one: a 5-inch 800x480 ESP32-S3 display board, programmed over USB-C.
 - Car data: WiFi ELM327 v1.5 adapter (PIC18F25K80 chip). The board joins the adapter's network in code at start-up. The car speaks Toyota K-line, not generic OBD-II, so the adapter gets a custom init. Test the adapter on the car with a phone app before buying anything else.
 - Sound: small speaker on the board's speaker output; clips read from the SD card `sounds/` folder.
 - Power: ignition-switched 12 V socket.
 - Case: 3D printed, to be designed once the board is chosen.
-
-## Layout
-- `ui/` browser mock-ups of the screens at 800x480, using only shapes LVGL can draw.
-- `docs/` research notes.
-- `sounds/` put your own audio clips here. Nothing copyrighted is kept in this repo.
-
-## Credits and limits
-Look inspired by the MIT-licensed [idrive7-EVAHUD](https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD). No NERV logo, anime artwork, anime audio or commercial fonts are included, and none should be committed.
