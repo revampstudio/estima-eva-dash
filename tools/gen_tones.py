@@ -1,6 +1,6 @@
-"""Synthesise the 47 candidate alarm/UI tones (16-bit mono 22 050 Hz WAV).
+"""Synthesise the 43 candidate alarm/UI tones (16-bit mono 22 050 Hz WAV).
 Usage: python3 tools/gen_tones.py OUT_DIR   (needs numpy)
-The nine in sounds/ were picked from these; see sounds/README.md."""
+The eight in sounds/ were picked from these; see sounds/README.md."""
 import numpy as np, wave, json, os, sys
 SR=22050; OUT=sys.argv[1] if len(sys.argv)>1 else "build/tones"; os.makedirs(OUT,exist_ok=True)
 def t(d): return np.arange(int(SR*d))/SR
@@ -63,11 +63,6 @@ add("caution","ding_dong",cat(chime(988,.45,.2),chime(784,.55,.25)),"Ding-dong, 
 add("caution","double_soft",cat(beep(880,.12),sil(.1),beep(880,.12)),"Two soft sine beeps",d=1.0)
 add("caution","master_caution",chime(1320,.6,.18)+fit(chime(990,.6,.18),.6),"Single cockpit-style caution chime",d=1.0)
 add("caution","monitor_low",cat(hp(392),sil(.15),hp(330)),"Patient-monitor low-priority, two falling pulses",d=1.0)
-# ---------- SPEED CHIME (1.0 s loop) ----------
-add("speed_chime","ding_loop",chime(1568,1.0,.25),"Bell ding once per second (old Japanese-car speed chime feel)",True,d=1.0)
-add("speed_chime","ding_dong_loop",cat(chime(1175,.5,.18),chime(988,.5,.2)),"Continuous ding-dong",True,d=1.0)
-add("speed_chime","soft_beep_loop",cat(beep(1000,.15),sil(.85)),"Soft beep every second",True)
-add("speed_chime","double_tick_loop",cat(beep(2000,.04),sil(.08),beep(2000,.04),sil(.84)),"Double tick every second",True)
 # ---------- CHECK ENGINE (1.5 s) ----------
 add("check_engine","rise_two",cat(beep(523,.25,"square"),sil(.05),beep(784,.35,"square")),"Low then high square tones",d=1.5)
 add("check_engine","three_down_chime",cat(chime(1318,.3,.2),chime(1046,.3,.2),chime(880,.7,.3)),"Three descending chimes",d=1.5)

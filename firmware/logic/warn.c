@@ -235,12 +235,6 @@ static ev_t eval(warn_ctx_t *ctx, const car_data_t *c, warn_state_t s)
             return glitch ? EV_KEEP : EV_OFF;
         }
 
-        case WARN_SPEED_LIMIT:
-            NEED(CAR_F_SPEED);
-            if (c->speed_kmh >= WARN_SPEED_CHIME_ON_KMH) return EV_ON;
-            if (c->speed_kmh < WARN_SPEED_CHIME_OFF_KMH) return EV_OFF;
-            return EV_KEEP;
-
         case WARN_PENDING_CODES: {
             uint16_t first;
             return count_pending_new(c, &first) ? EV_ON : EV_OFF;

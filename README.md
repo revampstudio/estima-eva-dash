@@ -25,7 +25,7 @@ To look through every screen without building anything, open `ui/parity.html`: t
 Open the file. That is all: it is one self-contained HTML file (the simulator compiled to WebAssembly, the fonts and the page script are all inside it), it works straight from disk with no server, and it loads nothing from the network. Copy it to a phone or another computer and open it there.
 
 - The canvas is the real 800x480 LVGL screen at one canvas pixel per CSS pixel (1x), with 2x and fit-to-width buttons. It is the same C code as the Mac simulator and the device: `sim/main_sdl.c` and everything under `firmware/`, compiled by Emscripten with its SDL2 port.
-- Under the canvas: the current state, its level and the rule that put it there; Prev / Next and a list of all 22 states; the scenarios, with the demo drive first; manual mode with + / - for every raw value; and the sound slots.
+- Under the canvas: the current state, its level and the rule that put it there; Prev / Next and a list of all 21 states; the scenarios, with the demo drive first; manual mode with + / - for every raw value; and the sound slots.
 - Every button sends the same key the keyboard would, into the same key handler. The keys in the table below work too.
 - URL parameters: `?state=COOLANT_ALARM` starts on that state, `?scenario=7` starts a scenario, `?still=1` shows every blinking part and stops the animations (for screenshots), `?scale=1`, `2` or `fit`.
 
@@ -33,7 +33,7 @@ To rebuild it: `brew install emscripten`, then `./build-web.sh`. The page shell 
 
 ### Demo drive and the video
 
-Scenario 7 is one 84 s drive through the main screens: self-check, cold engine, normal driving, speed chime, coolant caution, coolant alarm, recovery, charging fault, link lost, reconnect. The data is fed the way a WiFi ELM327 on K-line would feed it: one reply every 125 ms, so RPM arrives 3 times a second, speed twice, coolant and battery once, each in the steps the ECU reports (whole km/h, whole degrees, 0.1 V) with a little noise. The car behind it is made up (`sim/sim_data.c`), and it warms up in 15 s where a real engine takes minutes.
+Scenario 7 is one 79 s drive through the main screens: self-check, cold engine, normal driving, coolant caution, coolant alarm, recovery, charging fault, link lost, reconnect. The data is fed the way a WiFi ELM327 on K-line would feed it: one reply every 125 ms, so RPM arrives 3 times a second, speed twice, coolant and battery once, each in the steps the ECU reports (whole km/h, whole degrees, 0.1 V) with a little noise. The car behind it is made up (`sim/sim_data.c`), and it warms up in 15 s where a real engine takes minutes.
 
 `ui/demo-drive.mp4` is that drive recorded from the LVGL framebuffer, not from a screen: `./run-sim.sh --record demo` steps the clock 1/30 s per frame, so the video is 30 frames a second and the same on every run. Its sound track is not edited in: the recorder runs the same `sound_update()` as the simulator on that clock and mixes the clips in `sounds/` with the simulator's own mixer, 735 samples per frame, so each sound starts on the frame its screen appears. It prints the timeline of screens and sounds as it goes.
 
@@ -95,7 +95,7 @@ Hold Shift with a value key for ten times the step. Any value key switches to ma
 - `ui/` the HTML mock-ups (design reference), `ref-screens/` (the mock-up captured with headless Chrome), `lvgl-screens/` (the LVGL renders), `parity.html`, `simulator-web.html` (the browser simulator, built) and `demo-drive.mp4`.
 - `third_party/lvgl` LVGL, a git submodule pinned at v9.6.0.
 - `docs/` research notes.
-- `sounds/` the nine slot clips, generic tones made by `tools/gen_tones.py`; `sounds/README.md` lists them. Nothing copyrighted is kept in this repo.
+- `sounds/` the eight slot clips, generic tones made by `tools/gen_tones.py`; `sounds/README.md` lists them. Nothing copyrighted is kept in this repo.
 
 The firmware entry points are few: `dash_ui_init()` once at start, then `warn_update()`, `sound_update()` and `dash_ui_update()` every tick. The simulator fills `car_data_t` now; the ELM327 code will fill the same struct later.
 
@@ -121,12 +121,11 @@ Every number below lives in one file, `firmware/logic/warn_config.h`. Change it 
 | 13 | Fuel trim rich | Short + long term trim -25 % or less, warm running engine | Above -20 % | 10 s | Caution | Orange band, value in lower-right tile (new) | Once |
 | 14 | Check engine | One or more stored fault codes | No stored codes | none | Caution | Full screen, orange, one code every 4 s (v2 screen 9) | Once per new code |
 | 15 | Sensor fault | Coolant, RPM, speed or battery value missing or implausible for 2 s | Value back | none | Caution | Orange band, "---" in that tile (v2 screen 12) | No |
-| 16 | Speed chime | 105 km/h or more | Below 100 km/h | none | Info | Header and status text (new) | Repeats |
-| 17 | Pending fault codes | A pending code that is not also stored | No such code | none | Info | Header and status text with the code (new) | No |
-| 18 | Engine cold | Above 500 r/min and coolant under 60 °C | 62 °C or more, or engine stopped | none | Info | Header and status text, marker at 3000 (v2 screen 5) | No |
-| 19 | Long idle | Above 500 r/min and under 1 km/h | 3 km/h or more, or engine stopped | 10 min | Info | Header and status text (new) | No |
+| 16 | Pending fault codes | A pending code that is not also stored | No such code | none | Info | Header and status text with the code (new) | No |
+| 17 | Engine cold | Above 500 r/min and coolant under 60 °C | 62 °C or more, or engine stopped | none | Info | Header and status text, marker at 3000 (v2 screen 5) | No |
+| 18 | Long idle | Above 500 r/min and under 1 km/h | 3 km/h or more, or engine stopped | 10 min | Info | Header and status text (new) | No |
 
-With the start-up self-check and normal driving that makes 22 states. Also in the header: the self-check times (boot screen for at least 3 s, gives up after 20 s), the plausibility window of every value, and "warm" for the fuel trim and O2 checks (coolant 70 °C).
+With the start-up self-check and normal driving that makes 21 states. Also in the header: the self-check times (boot screen for at least 3 s, gives up after 20 s), the plausibility window of every value, and "warm" for the fuel trim and O2 checks (coolant 70 °C).
 
 How the rules combine:
 
@@ -140,13 +139,12 @@ Not verified on the car: every 2AZ-FE threshold, and whether this ECU answers th
 
 ## Sounds
 
-There are nine named slots, each a file `sounds/<slot>.wav`, 16-bit mono WAV at 22 050 Hz. All nine are filled with synthesised alarm and UI tones (`tools/gen_tones.py`, no recordings); replace any file to change that sound. Format: (uncompressed, so the board needs no decoder; `sounds/README.md` has the reasons and an ffmpeg line to convert).
+There are eight named slots, each a file `sounds/<slot>.wav`, 16-bit mono WAV at 22 050 Hz. All eight are filled with synthesised alarm and UI tones (`tools/gen_tones.py`, no recordings); replace any file to change that sound. Format: (uncompressed, so the board needs no decoder; `sounds/README.md` has the reasons and an ffmpeg line to convert).
 
 | Slot | Plays | When |
 |---|---|---|
 | `boot` | once | Power-on, as the self-check begins |
 | `confirm` | once | Self-check passed; a caution or alarm cleared back to normal |
-| `speed_chime` | repeats | Speed chime owns the screen |
 | `caution` | once | A caution starts (every caution rule with a sound, except the two below) |
 | `warning` | once | Over-voltage, misfire code |
 | `alarm` | repeats | Coolant alarm or over-rev owns the screen |
@@ -154,7 +152,7 @@ There are nine named slots, each a file `sounds/<slot>.wav`, 16-bit mono WAV at 
 | `link_lost` | once | Adapter silent for 3 s |
 | `link_restored` | once | First reply after that |
 
-The list is `SOUND_SLOT_TABLE` in `firmware/logic/sound.h`. `sound_update()` picks the slot from the rule table's sound column and calls `sound_play(slot)` or `sound_loop(slot)`, which each platform provides. The Mac simulator plays the file if it is there and otherwise stays silent, saying so once. The web simulator has the nine files built in (`./build-web.sh` embeds them), shows the slot name as it fires, and can play other files you pick from your disk (they are not uploaded or stored). The video recorder uses the Mac simulator's player. The device side is not written; the clips will go into the board's flash.
+The list is `SOUND_SLOT_TABLE` in `firmware/logic/sound.h`. `sound_update()` picks the slot from the rule table's sound column and calls `sound_play(slot)` or `sound_loop(slot)`, which each platform provides. The Mac simulator plays the file if it is there and otherwise stays silent, saying so once. The web simulator has the eight files built in (`./build-web.sh` embeds them), shows the slot name as it fires, and can play other files you pick from your disk (they are not uploaded or stored). The video recorder uses the Mac simulator's player. The device side is not written; the clips will go into the board's flash.
 
 ## Fonts
 

@@ -1,10 +1,9 @@
-# the nine slot clips are committed; anything else you drop here stays local
+# the eight slot clips are committed; anything else you drop here stays local
 *
 !.gitignore
 !README.md
 !boot.wav
 !confirm.wav
-!speed_chime.wav
 !caution.wav
 !warning.wav
 !alarm.wav

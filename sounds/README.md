@@ -3,15 +3,14 @@
 The dashboard knows **when** each sound plays; this folder holds **what** plays.
 A file with the slot's name is used; a missing slot stays silent. Replace any file to change that sound.
 
-All nine are generic alarm and UI tones synthesised from plain waveforms by `tools/gen_tones.py`
-(no recordings, no third-party audio). Only the nine slot files are committed; any other file you
+All eight are generic alarm and UI tones synthesised from plain waveforms by `tools/gen_tones.py`
+(no recordings, no third-party audio). Only the eight slot files are committed; any other file you
 drop here stays local.
 
 | Slot | Current tone | Length |
 |---|---|---|
 | boot | power sweep: rising saw sweep into a chime | 2.0 s |
 | confirm | square click: hard 2.5 kHz digital click | 0.5 s |
-| speed_chime | ding loop: bell ding once per second | 1.0 s |
 | caution | whoop: rising 500 to 1500 Hz square sweep | 1.0 s |
 | warning | master warning: cockpit-style triple chime | 1.5 s |
 | alarm | klaxon: harsh detuned honk with a pause | 1.0 s |
@@ -19,16 +18,15 @@ drop here stays local.
 | link_lost | triple beep: beep-beep-beep, pause | 1.0 s |
 | link_restored | up three: three rising notes | 0.7 s |
 
-Picked by ear from 47 candidates on 25 Nov 2026. `python3 tools/gen_tones.py out/` regenerates all 47
+Picked by ear on 25 Nov 2026. `python3 tools/gen_tones.py out/` regenerates the 43 candidates
 (needs numpy); the file names there are `<group>__<name>.wav`, and the picks above are
-`alarm__klaxon`, `warning__master_warning`, `alarm__whoop`, `speed_chime__ding_loop`, `alarm__pulse_buzz`,
+`alarm__klaxon`, `warning__master_warning`, `alarm__whoop`, `alarm__pulse_buzz`,
 `alarm__triple_beep`, `link_restored__up_three`, `confirm__square_click`, `boot__power_sweep`.
 
 | Slot | File | Plays | When | Suggested length |
 |---|---|---|---|---|
 | boot | `sounds/boot.wav` | once | Power-on, as the start-up self-check begins | about 2 s |
 | confirm | `sounds/confirm.wav` | once | Self-check passed; and when a caution or alarm clears back to normal | about 0.5 s |
-| speed_chime | `sounds/speed_chime.wav` | repeats | Speed chime (105 km/h or more), for as long as it owns the screen | about 1 s per repeat, with its own pause at the end |
 | caution | `sounds/caution.wav` | once | A caution starts: coolant caution, charging fault, low battery, cold engine over-rev, intake air hot, throttle sensor, O2 sensor, fuel trim lean or rich | about 1 s |
 | warning | `sounds/warning.wav` | once | An alarm that sounds once starts: over-voltage, misfire code | about 1.5 s |
 | alarm | `sounds/alarm.wav` | repeats | Coolant alarm or over-rev, for as long as it owns the screen | about 1 s per repeat |
@@ -57,7 +55,7 @@ Repeating slots are played end to end with no gap added: put the pause you want 
 
 - Mac simulator (`./run-sim.sh`): plays `sounds/<slot>.wav` if it exists, converting other WAV formats itself.
   The terminal prints every sound as it fires and says once which files are missing.
-- Web simulator (`ui/simulator-web.html`): `./build-web.sh` puts the nine files inside the page, so it has sound
+- Web simulator (`ui/simulator-web.html`): `./build-web.sh` puts the eight files inside the page, so it has sound
   with nothing else to copy; rebuild after changing a file. It shows the slot name when it fires. The file picker
   lets you try other files named by slot (`caution.wav`, `alarm.mp3`, ...); they play in the browser and are not
   uploaded or stored. A browser may stay silent until the page has been clicked or tapped once.

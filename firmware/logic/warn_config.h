@@ -55,8 +55,6 @@
 #define WARN_O2_MID_V                 0.45f   /* a healthy sensor keeps crossing this       */
 
 /* ---- vehicle speed ------------------------------------------------------------------------ */
-#define WARN_SPEED_CHIME_ON_KMH      105.0f   /* chime at or above (old JDM speed chime)    */
-#define WARN_SPEED_CHIME_OFF_KMH     100.0f   /* clears below                               */
 #define WARN_IDLE_MOVING_KMH           3.0f   /* long idle clears at or above               */
 #define WARN_IDLE_STOPPED_KMH          1.0f   /* long idle counts while below               */
 
@@ -111,9 +109,8 @@
     X(FUEL_TRIM_RICH,  13, CAUTION, ONCE,    10000u, "Fuel trim rich")          \
     X(CHECK_ENGINE,    14, CAUTION, ONCE,        0u, "Check engine")            \
     X(SENSOR_FAULT,    15, CAUTION, NONE,        0u, "Sensor fault")            \
-    X(SPEED_LIMIT,     16, INFO,    REPEAT,      0u, "Speed chime")             \
-    X(PENDING_CODES,   17, INFO,    NONE,        0u, "Pending fault codes")     \
-    X(ENGINE_COLD,     18, INFO,    NONE,        0u, "Engine cold")             \
-    X(LONG_IDLE,       19, INFO,    NONE,   600000u, "Long idle")
+    X(PENDING_CODES,   16, INFO,    NONE,        0u, "Pending fault codes")     \
+    X(ENGINE_COLD,     17, INFO,    NONE,        0u, "Engine cold")             \
+    X(LONG_IDLE,       18, INFO,    NONE,   600000u, "Long idle")
 
 #endif

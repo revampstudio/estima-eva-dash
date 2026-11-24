@@ -20,7 +20,6 @@ sound_slot_t sound_slot_for_state(warn_state_t s)
     if (!r || r->sound == WARN_SOUND_NONE) return SOUND_NONE;
     if (s == WARN_LINK_LOST)    return SOUND_LINK_LOST;
     if (s == WARN_CHECK_ENGINE) return SOUND_CHECK_ENGINE;
-    if (s == WARN_SPEED_LIMIT)  return SOUND_SPEED_CHIME;
     if (r->sound == WARN_SOUND_REPEAT) return SOUND_ALARM;
     return r->level == WARN_LEVEL_ALARM ? SOUND_WARNING : SOUND_CAUTION;
 }

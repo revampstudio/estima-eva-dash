@@ -71,7 +71,7 @@ static const char *const HELP =
     "LEFT / RIGHT   previous / next state (gallery)\n"
     "1 cold start   2 normal drive   3 overheat climb\n"
     "4 alternator failure   5 link loss   6 several faults\n"
-    "7   demo drive: one 84 s drive through the main screens, fed like a real OBD adapter\n"
+    "7   demo drive: one 79 s drive through the main screens, fed like a real OBD adapter\n"
     "0   manual mode with healthy values\n"
     "\n"
     "Raw values (switches to manual mode; hold SHIFT for 10x)\n"

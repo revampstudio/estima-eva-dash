@@ -383,12 +383,6 @@ static void build(vm_t *v, const car_data_t *car, const warn_out_t *out)
             strcpy(v->st, "STATUS: O2 SENSOR FAULT // HAVE IT CHECKED // 空燃比異常");
             break;
 
-        case WARN_SPEED_LIMIT:
-            strcpy(v->head, "SYSTEM STATUS: SPEED WARNING // 速度警告");
-            v->st_col = UI_WH;
-            snprintf(v->st, sizeof v->st, "STATUS: OVER %.0f KM/H // SPEED CHIME // 速度警告", (double)WARN_SPEED_CHIME_ON_KMH);
-            break;
-
         case WARN_PENDING_CODES:
             car_dtc_to_text(out->pending_code, code);
             strcpy(v->head, "SYSTEM STATUS: PENDING FAULT CODE // 未確定");

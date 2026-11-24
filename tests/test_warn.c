@@ -207,14 +207,6 @@ static void test_added_sensors(void)
     RUN(s, 91000); TOP(s, WARN_O2_SENSOR_FAULT);                                /* stuck rich counts too */
     s.o2_switching = true; RUN(s, 1000); TOP(s, WARN_NORMAL);
 
-    TEST("speed chime: 105 km/h, clears below 100, sound repeats");
-    fresh(&s);
-    s.car.speed_kmh = 104.9f; RUN(s, 2000); TOP(s, WARN_NORMAL);
-    s.car.speed_kmh = 105; sim_tick(&s, 100); TOP(s, WARN_SPEED_LIMIT);
-    CHECK(s.out.sound_loop == WARN_SPEED_LIMIT);
-    s.car.speed_kmh = 100; RUN(s, 2000); TOP(s, WARN_SPEED_LIMIT);
-    s.car.speed_kmh = 99.9f; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
-
     TEST("long idle: 10 minutes at a standstill, clears at 3 km/h");
     fresh(&s);
     s.car.speed_kmh = 0; s.car.rpm = 750;
@@ -295,14 +287,13 @@ static void test_priority(void)
 
     TEST("alarm beats caution beats info");
     fresh(&s);
-    s.car.speed_kmh = 110; sim_tick(&s, 100); TOP(s, WARN_SPEED_LIMIT);              /* info */
+    s.car.pending_count = 1; s.car.pending[0] = 0x0171; sim_tick(&s, 100); TOP(s, WARN_PENDING_CODES);   /* info */
     s.car.batt_v = 12.5f; RUN(s, 5000); TOP(s, WARN_CHARGING_FAULT);            /* caution over info */
-    CHECK(ON(s, WARN_SPEED_LIMIT));
-    CHECK(s.out.sound_loop == WARN_NORMAL);                                          /* chime only while it owns the screen */
-    s.car.pending_count = 1; s.car.pending[0] = 0x0301; sim_tick(&s, 100); TOP(s, WARN_MISFIRE);   /* alarm over caution */
-    CHECK(ON(s, WARN_CHARGING_FAULT) && ON(s, WARN_SPEED_LIMIT));
-    s.car.pending_count = 0; sim_tick(&s, 100); TOP(s, WARN_CHARGING_FAULT);
-    s.car.batt_v = 14.0f; sim_tick(&s, 100); TOP(s, WARN_SPEED_LIMIT);
+    CHECK(ON(s, WARN_PENDING_CODES));
+    s.car.pending_count = 2; s.car.pending[1] = 0x0301; sim_tick(&s, 100); TOP(s, WARN_MISFIRE);   /* alarm over caution */
+    CHECK(ON(s, WARN_CHARGING_FAULT) && ON(s, WARN_PENDING_CODES));
+    s.car.pending_count = 1; sim_tick(&s, 100); TOP(s, WARN_CHARGING_FAULT);
+    s.car.batt_v = 14.0f; sim_tick(&s, 100); TOP(s, WARN_PENDING_CODES);
 
     TEST("cautions among themselves");
     fresh(&s);
@@ -320,7 +311,7 @@ static void test_priority(void)
     s.car.coolant_c = 40; s.car.pending_count = 1; s.car.pending[0] = 0x0171; sim_tick(&s, 100);
     TOP(s, WARN_PENDING_CODES);
     CHECK(ON(s, WARN_ENGINE_COLD));
-    s.car.speed_kmh = 106; sim_tick(&s, 100); TOP(s, WARN_SPEED_LIMIT);
+    s.car.pending_count = 0; sim_tick(&s, 100); TOP(s, WARN_ENGINE_COLD);
 }
 
 /* ------------------------------------------------------------------ 4. layers: link lost, sensor fault */
@@ -519,8 +510,8 @@ static void test_sound_slots(void)
     CHECK(s_played[SOUND_LINK_LOST] == 1);
     s.link_alive = true; slot_tick(&s, &snd, 500);
     CHECK(s_played[SOUND_LINK_RESTORED] == 1 && s_played[SOUND_CONFIRM] == 2);
-    s.car.speed_kmh = 108; slot_tick(&s, &snd, 500);
-    CHECK(s_looping == SOUND_SPEED_CHIME);
+    s.car.rpm = 6500; slot_tick(&s, &snd, 500);
+    CHECK(s_looping == SOUND_ALARM);
 }
 
 /* ------------------------------------------------------------------ 7. scenarios */

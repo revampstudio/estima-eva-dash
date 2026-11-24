@@ -194,12 +194,6 @@ void sim_gallery(sim_t *s, warn_state_t st)
             sim_run_until(s, T(0, 14, 32));
             break;
 
-        case WARN_SPEED_LIMIT:
-            cruise_until(s, T(0, 36, 12), 3000);
-            set4(s, 2920, 108, 93, 14.2f);
-            sim_run_until(s, T(0, 36, 12));
-            break;
-
         case WARN_PENDING_CODES:
             cruise_until(s, T(0, 14, 32), 3000);
             c->pending_count = 1; c->pending[0] = 0x0171;
@@ -223,7 +217,7 @@ void sim_gallery(sim_t *s, warn_state_t st)
 static const char *const s_scn_name[SCN_COUNT] = {
     "cold start", "normal drive", "overheat climb and recovery", "alternator failure",
     "link loss and reconnect", "several faults at once", "demo drive" };
-static const uint32_t s_scn_len[SCN_COUNT] = { 70000, 60000, 100000, 80000, 45000, 100000, 84000 };
+static const uint32_t s_scn_len[SCN_COUNT] = { 70000, 60000, 100000, 80000, 45000, 100000, 79000 };
 
 #define END WARN_STATE_COUNT
 static const warn_state_t s_exp_cold[]  = { WARN_BOOT, WARN_NORMAL, WARN_ENGINE_COLD, WARN_NORMAL, END };
@@ -235,7 +229,7 @@ static const warn_state_t s_exp_link[]  = { WARN_BOOT, WARN_NORMAL, WARN_LINK_LO
 static const warn_state_t s_exp_multi[] = { WARN_BOOT, WARN_NORMAL, WARN_MISFIRE, WARN_CHECK_ENGINE, WARN_OVER_VOLTAGE,
                                             WARN_LINK_LOST, WARN_OVER_VOLTAGE, WARN_CHECK_ENGINE, WARN_SENSOR_FAULT,
                                             WARN_NORMAL, END };
-static const warn_state_t s_exp_demo[]  = { WARN_BOOT, WARN_NORMAL, WARN_ENGINE_COLD, WARN_NORMAL, WARN_SPEED_LIMIT,
+static const warn_state_t s_exp_demo[]  = { WARN_BOOT, WARN_NORMAL, WARN_ENGINE_COLD,
                                             WARN_NORMAL, WARN_COOLANT_CAUTION, WARN_COOLANT_ALARM, WARN_COOLANT_CAUTION,
                                             WARN_NORMAL, WARN_CHARGING_FAULT, WARN_NORMAL, WARN_LINK_LOST, WARN_NORMAL, END };
 static const warn_state_t *const s_scn_exp[SCN_COUNT] = {
@@ -262,7 +256,7 @@ static void drive(car_data_t *c, float t)
 }
 
 /* ------------------------------------------------------------------ demo drive
- * One 84 s drive that passes through the main screens, fed the way a real adapter feeds it.
+ * One 79 s drive that passes through the main screens, fed the way a real adapter feeds it.
  *
  * The "car" is a made-up continuous model (speed profile, 4-speed automatic, coolant, battery).
  * The dashboard never sees it directly: an ELM327 on Toyota K-line answers one request at a time,
@@ -274,12 +268,12 @@ static void drive(car_data_t *c, float t)
 #define DEMO_POLL_MS      125u      /* one reply every 125 ms = 8 readings a second in total */
 #define DEMO_CRANK_S      5.6f
 #define DEMO_FIRE_S       6.6f
-#define DEMO_CLIMB0_S     37.0f     /* long hill: held in 3rd gear */
-#define DEMO_CLIMB1_S     50.0f
-#define DEMO_ALT_FAIL_S   60.0f
-#define DEMO_ALT_BACK_S   69.0f
-#define DEMO_LINK_DROP_S  72.5f
-#define DEMO_LINK_BACK_S  79.5f
+#define DEMO_CLIMB0_S     32.0f     /* long hill: held in 3rd gear */
+#define DEMO_CLIMB1_S     45.0f
+#define DEMO_ALT_FAIL_S   55.0f
+#define DEMO_ALT_BACK_S   64.0f
+#define DEMO_LINK_DROP_S  67.5f
+#define DEMO_LINK_BACK_S  74.5f
 
 typedef struct { float t, v; } dkey_t;
 
@@ -302,8 +296,8 @@ static float demo_speed(float t)
 {
     static const dkey_t k[] = {
         { 8, 0 }, { 14, 50 }, { 17, 50 }, { 20, 0 }, { 21.5f, 0 },      /* pull away, cruise, stop at a junction */
-        { 32, 110 }, { 34, 109 }, { 37, 95 }, { 40, 82 }, { 49, 80 },   /* on to the motorway, then the hill      */
-        { 52, 45 }, { 58, 48 }, { 62, 60 }, { 78, 58 }, { 84, 52 } };   /* ease off, carry on                     */
+        { 30, 98 }, { 32, 95 }, { 35, 82 }, { 44, 80 },                 /* up to the open road, then the hill     */
+        { 47, 45 }, { 53, 48 }, { 57, 60 }, { 73, 58 }, { 79, 52 } };   /* ease off, carry on                     */
     float v = KEYED(k, t, true);
     if (v > 20) v += 0.7f * sinf(t * 0.9f);                             /* nobody holds a speed exactly */
     return v;
@@ -312,9 +306,9 @@ static float demo_speed(float t)
 static float demo_coolant(float t)
 {
     static const dkey_t k[] = {
-        { DEMO_FIRE_S, 24 }, { 16.5f, 62.5f }, { 24, 88 }, { 30, 91 }, { 37, 92 },
-        { 42, 105.4f }, { 46.5f, 110.4f }, { 49, 113 }, { 50.5f, 113 }, { 54, 106.4f }, { 58, 101.4f },
-        { 62, 96 }, { 70, 92 }, { 84, 91 } };
+        { DEMO_FIRE_S, 24 }, { 16.5f, 62.5f }, { 24, 88 }, { 30, 91 }, { 32, 92 },
+        { 37, 105.4f }, { 41.5f, 110.4f }, { 44, 113 }, { 45.5f, 113 }, { 49, 106.4f }, { 53, 101.4f },
+        { 57, 96 }, { 65, 92 }, { 79, 91 } };
     return KEYED(k, t, false);
 }
 
