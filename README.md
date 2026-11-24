@@ -94,7 +94,7 @@ Hold Shift with a value key for ten times the step. Any value key switches to ma
 - `ui/` the HTML mock-ups (design reference), `ref-screens/` (the mock-up captured with headless Chrome), `lvgl-screens/` (the LVGL renders), `parity.html`, `simulator-web.html` (the browser simulator, built) and `demo-drive.mp4`.
 - `third_party/lvgl` LVGL, a git submodule pinned at v9.6.0.
 - `docs/` research notes.
-- `sounds/` empty slots for your own audio clips; `sounds/README.md` lists them. Audio files there are ignored by git. Nothing copyrighted is kept in this repo.
+- `sounds/` the nine slot clips, generic tones made by `tools/gen_tones.py`; `sounds/README.md` lists them. Nothing copyrighted is kept in this repo.
 
 The firmware entry points are few: `dash_ui_init()` once at start, then `warn_update()`, `sound_update()` and `dash_ui_update()` every tick. The simulator fills `car_data_t` now; the ELM327 code will fill the same struct later.
 
@@ -139,7 +139,7 @@ Not verified on the car: every 2AZ-FE threshold, and whether this ECU answers th
 
 ## Sounds
 
-No audio is in the repo. There are nine named slots, each an empty place for a file of yours: `sounds/<slot>.wav`, 16-bit mono WAV at 22 050 Hz (uncompressed, so the board needs no decoder; `sounds/README.md` has the reasons and an ffmpeg line to convert).
+There are nine named slots, each a file `sounds/<slot>.wav`, 16-bit mono WAV at 22 050 Hz. All nine are filled with synthesised alarm and UI tones (`tools/gen_tones.py`, no recordings); replace any file to change that sound. Format: (uncompressed, so the board needs no decoder; `sounds/README.md` has the reasons and an ffmpeg line to convert).
 
 | Slot | Plays | When |
 |---|---|---|
