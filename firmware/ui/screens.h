@@ -1,0 +1,39 @@
+/* screens.h - private to firmware/ui: one create/update pair per screen layout. */
+#ifndef SCREENS_H
+#define SCREENS_H
+
+#include <stdio.h>
+#include "ui_kit.h"
+#include "../logic/warn.h"
+
+void scr_boot_create(lv_obj_t *panel);
+void scr_boot_update(const car_data_t *car, const warn_out_t *out);
+
+void scr_normal_create(lv_obj_t *panel);       /* normal driving + every band / info state */
+void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still);
+
+void scr_alarm_create(lv_obj_t *panel);        /* coolant alarm, full screen */
+void scr_alarm_update(const car_data_t *car, const warn_out_t *out);
+
+void scr_lowbatt_create(lv_obj_t *panel);      /* low battery, engine off, full screen */
+void scr_lowbatt_update(const car_data_t *car, const warn_out_t *out);
+
+void scr_dtc_create(lv_obj_t *panel);          /* check engine, full screen */
+void scr_dtc_update(const car_data_t *car, const warn_out_t *out);
+
+/* shared by the two full-screen caution pages: band, hexagon sign, heading, status line */
+typedef struct {
+    lv_obj_t *big, *jp, *sub, *heading, *line1, *line2, *rule, *square, *status, *time;
+} caution_page_t;
+void caution_page_create(lv_obj_t *panel, caution_page_t *p, ui_col_t status_col);
+
+/* helpers */
+void        fmt_uptime(char *buf, size_t n, uint32_t ms);      /* "T+ 00:14:32" */
+void        fmt_mmss(char *buf, size_t n, uint32_t ms);        /* "00:12"       */
+int         round_i(float v);
+const char *dtc_meaning(uint16_t code);                         /* short plain-English meaning */
+
+#define DEGC "\xC2\xB0" "C"      /* "°C" */
+#define GAP5 "     "             /* the mock-up's five-space gap in summary lines */
+
+#endif

@@ -1,0 +1,531 @@
+/* test_warn.c - unit tests of the warning state machine (firmware/logic/warn.c).
+ * No LVGL, no SDL.  Run:  ./run-tests.sh
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "../sim/sim_data.h"
+
+static int s_checks, s_fails, s_tests;
+static const char *s_test = "";
+
+#define CHECK(cond) do { \
+        s_checks++; \
+        if (!(cond)) { s_fails++; printf("  FAIL %s (%s:%d): %s\n", s_test, __FILE__, __LINE__, #cond); } \
+    } while (0)
+#define TOP(sim, st) do { \
+        s_checks++; \
+        if ((sim).out.top != (st)) { s_fails++; printf("  FAIL %s (%s:%d): top is %s, expected %s\n", s_test, __FILE__, \
+                                             __LINE__, warn_state_id((sim).out.top), warn_state_id(st)); } \
+    } while (0)
+#define TEST(name) do { s_test = name; s_tests++; } while (0)
+
+/* Hold times count from the tick that first sees the condition, so let the machine see the
+ * new values (a zero-length tick) before running the clock. */
+#define RUN(sim, ms) do { sim_tick(&(sim), 0); sim_run(&(sim), (ms)); } while (0)
+
+#define ON(sim, st) warn_is_active(&(sim).out, (st))
+
+/* booted, link up, warm cruise, nothing wrong */
+static void fresh(sim_t *s)
+{
+    sim_power_on(s);
+    sim_healthy(s);
+    sim_run(s, 10000);
+}
+
+/* ------------------------------------------------------------------ 1. every state reachable */
+
+static void test_reachable(void)
+{
+    static sim_t s;
+    TEST("every state reachable");
+    for (int st = 0; st < WARN_STATE_COUNT; st++) {
+        sim_gallery(&s, (warn_state_t)st);
+        TOP(s, (warn_state_t)st);
+        CHECK(ON(s, (warn_state_t)st));
+    }
+    fresh(&s);
+    TOP(s, WARN_NORMAL);
+    CHECK(s.out.active == (1u << WARN_NORMAL));
+}
+
+/* ------------------------------------------------------------------ 2. thresholds, hysteresis, hold */
+
+static void test_coolant(void)
+{
+    static sim_t s;
+    TEST("coolant caution: on 105, off below 102, 2 s hold");
+    fresh(&s);
+    s.car.coolant_c = 104.9f; RUN(s, 5000); TOP(s, WARN_NORMAL);
+    s.car.coolant_c = 105.0f; RUN(s, 1900); TOP(s, WARN_NORMAL);
+    RUN(s, 100); TOP(s, WARN_COOLANT_CAUTION);
+    s.car.coolant_c = 102.0f; RUN(s, 5000); TOP(s, WARN_COOLANT_CAUTION);     /* hysteresis band */
+    s.car.coolant_c = 101.9f; RUN(s, 100); TOP(s, WARN_NORMAL);
+
+    TEST("coolant alarm: on 110, off below 107, falls back to caution");
+    fresh(&s);
+    s.car.coolant_c = 109.9f; RUN(s, 5000); TOP(s, WARN_COOLANT_CAUTION);
+    s.car.coolant_c = 110.0f; RUN(s, 1900); TOP(s, WARN_COOLANT_CAUTION);
+    RUN(s, 100); TOP(s, WARN_COOLANT_ALARM);
+    CHECK(s.out.level == WARN_LEVEL_ALARM);
+    s.car.coolant_c = 107.0f; RUN(s, 5000); TOP(s, WARN_COOLANT_ALARM);
+    s.car.coolant_c = 106.9f; RUN(s, 100); TOP(s, WARN_COOLANT_CAUTION);
+    s.car.coolant_c = 101.0f; RUN(s, 100); TOP(s, WARN_NORMAL);
+
+    TEST("hold time restarts if the condition drops out");
+    fresh(&s);
+    s.car.coolant_c = 111; RUN(s, 1500);
+    s.car.coolant_c = 100; RUN(s, 100);
+    s.car.coolant_c = 111; RUN(s, 1500);
+    CHECK(!ON(s, WARN_COOLANT_ALARM));
+    RUN(s, 600); TOP(s, WARN_COOLANT_ALARM);
+}
+
+static void test_voltage(void)
+{
+    static sim_t s;
+    TEST("over-voltage: above 15.0, clears at 14.8");
+    fresh(&s);
+    s.car.batt_v = 15.0f; RUN(s, 5000); TOP(s, WARN_NORMAL);
+    s.car.batt_v = 15.1f; RUN(s, 1900); TOP(s, WARN_NORMAL);
+    RUN(s, 100); TOP(s, WARN_OVER_VOLTAGE);
+    s.car.batt_v = 14.9f; RUN(s, 5000); TOP(s, WARN_OVER_VOLTAGE);
+    s.car.batt_v = 14.8f; RUN(s, 100); TOP(s, WARN_NORMAL);
+
+    TEST("charging fault: running and under 13.2 V for 5 s, clears at 13.4 V");
+    fresh(&s);
+    s.car.batt_v = 13.2f; RUN(s, 8000); TOP(s, WARN_NORMAL);
+    s.car.batt_v = 13.1f; RUN(s, 4900); TOP(s, WARN_NORMAL);
+    RUN(s, 100); TOP(s, WARN_CHARGING_FAULT);
+    s.car.batt_v = 13.3f; RUN(s, 5000); TOP(s, WARN_CHARGING_FAULT);
+    s.car.batt_v = 13.4f; RUN(s, 100); TOP(s, WARN_NORMAL);
+    s.car.rpm = 500; s.car.speed_kmh = 0; s.car.batt_v = 12.5f; RUN(s, 8000);
+    CHECK(!ON(s, WARN_CHARGING_FAULT));                                              /* needs rpm ABOVE 500 */
+
+    TEST("low battery: engine off and under 11.8 V for 2 s, clears at 12.0 V or on start");
+    fresh(&s);
+    s.car.rpm = 0; s.car.speed_kmh = 0; s.car.batt_v = 11.8f; RUN(s, 5000); TOP(s, WARN_NORMAL);
+    s.car.batt_v = 11.7f; RUN(s, 1900); TOP(s, WARN_NORMAL);
+    RUN(s, 100); TOP(s, WARN_LOW_BATTERY);
+    s.car.batt_v = 11.9f; RUN(s, 5000); TOP(s, WARN_LOW_BATTERY);
+    s.car.batt_v = 12.0f; RUN(s, 100); TOP(s, WARN_NORMAL);
+    s.car.batt_v = 11.5f; RUN(s, 2500); TOP(s, WARN_LOW_BATTERY);
+    s.car.rpm = 900; s.car.batt_v = 13.9f; RUN(s, 100); TOP(s, WARN_NORMAL);
+
+    TEST("charging fault hands over to low battery when the engine stops");
+    fresh(&s);
+    s.car.batt_v = 11.6f; RUN(s, 6000); TOP(s, WARN_CHARGING_FAULT);
+    s.car.rpm = 0; s.car.speed_kmh = 0;
+    RUN(s, 1000); TOP(s, WARN_CHARGING_FAULT);                                  /* no "all normal" gap */
+    RUN(s, 1500); TOP(s, WARN_LOW_BATTERY);
+    CHECK(!ON(s, WARN_CHARGING_FAULT));
+}
+
+static void test_revs(void)
+{
+    static sim_t s;
+    TEST("over-rev: above 6000 at once, clears below 5800");
+    fresh(&s);
+    s.car.rpm = 6000; RUN(s, 3000); TOP(s, WARN_NORMAL);
+    s.car.rpm = 6001; sim_tick(&s, 100); TOP(s, WARN_OVER_REV);
+    CHECK(s.out.sound_loop == WARN_OVER_REV);
+    s.car.rpm = 5800; RUN(s, 3000); TOP(s, WARN_OVER_REV);
+    s.car.rpm = 5799; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+    CHECK(s.out.sound_loop == WARN_NORMAL);
+
+    TEST("engine cold: under 60 C while running, clears at 62 C");
+    fresh(&s);
+    s.car.coolant_c = 60; s.car.rpm = 900; RUN(s, 1000); TOP(s, WARN_NORMAL);
+    s.car.coolant_c = 59; sim_tick(&s, 100); TOP(s, WARN_ENGINE_COLD);
+    CHECK(s.out.level == WARN_LEVEL_INFO);
+    s.car.coolant_c = 61; RUN(s, 3000); TOP(s, WARN_ENGINE_COLD);
+    s.car.coolant_c = 62; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+    s.car.coolant_c = 20; s.car.rpm = 0; s.car.speed_kmh = 0; s.car.batt_v = 12.5f; RUN(s, 3000);
+    TOP(s, WARN_NORMAL);                                                             /* engine off: not "warming up" */
+
+    TEST("cold over-rev: above 3000 while cold for 1 s, clears below 2800");
+    fresh(&s);
+    s.car.coolant_c = 45; s.car.rpm = 3000; RUN(s, 3000); TOP(s, WARN_ENGINE_COLD);
+    s.car.rpm = 3001; RUN(s, 900); TOP(s, WARN_ENGINE_COLD);
+    RUN(s, 100); TOP(s, WARN_COLD_OVER_REV);
+    s.car.rpm = 2800; RUN(s, 3000); TOP(s, WARN_COLD_OVER_REV);
+    s.car.rpm = 2799; sim_tick(&s, 100); TOP(s, WARN_ENGINE_COLD);
+    s.car.rpm = 3500; s.car.coolant_c = 80; RUN(s, 3000); TOP(s, WARN_NORMAL);  /* warm engine may rev */
+}
+
+static void test_added_sensors(void)
+{
+    static sim_t s;
+    TEST("intake air hot: 70 C for 5 s, clears below 65 C");
+    fresh(&s);
+    s.car.iat_c = 69.9f; RUN(s, 8000); TOP(s, WARN_NORMAL);
+    s.car.iat_c = 70; RUN(s, 4900); TOP(s, WARN_NORMAL);
+    RUN(s, 100); TOP(s, WARN_IAT_HIGH);
+    s.car.iat_c = 65; RUN(s, 3000); TOP(s, WARN_IAT_HIGH);
+    s.car.iat_c = 64.9f; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+
+    TEST("fuel trim lean: +25 % total for 10 s, clears below +20 %");
+    fresh(&s);
+    s.car.stft_pct = 10; s.car.ltft_pct = 14.9f; RUN(s, 15000); TOP(s, WARN_NORMAL);
+    s.car.ltft_pct = 15; RUN(s, 9900); TOP(s, WARN_NORMAL);
+    RUN(s, 100); TOP(s, WARN_FUEL_TRIM_LEAN);
+    s.car.ltft_pct = 10; RUN(s, 3000); TOP(s, WARN_FUEL_TRIM_LEAN);
+    s.car.ltft_pct = 9.9f; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+
+    TEST("fuel trim rich: -25 % total for 10 s, clears above -20 %");
+    fresh(&s);
+    s.car.stft_pct = -10; s.car.ltft_pct = -15; RUN(s, 10000); TOP(s, WARN_FUEL_TRIM_RICH);
+    s.car.ltft_pct = -10; RUN(s, 3000); TOP(s, WARN_FUEL_TRIM_RICH);
+    s.car.ltft_pct = -9.9f; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+
+    TEST("fuel trim is not judged on a cold engine or with the engine off");
+    fresh(&s);
+    s.car.coolant_c = 65; s.car.stft_pct = 20; s.car.ltft_pct = 20; RUN(s, 20000);
+    CHECK(!ON(s, WARN_FUEL_TRIM_LEAN));
+    s.car.coolant_c = 90; RUN(s, 10000); CHECK(ON(s, WARN_FUEL_TRIM_LEAN));
+    s.car.rpm = 0; s.car.speed_kmh = 0; sim_tick(&s, 100); CHECK(!ON(s, WARN_FUEL_TRIM_LEAN));
+
+    TEST("throttle sensor fault: missing or out of range for 2 s");
+    fresh(&s);
+    s.car.valid &= (uint16_t)~CAR_F_THROTTLE; RUN(s, 1900); TOP(s, WARN_NORMAL);
+    RUN(s, 100); TOP(s, WARN_TPS_FAULT);
+    s.car.valid |= CAR_F_THROTTLE; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+    s.car.throttle_pct = 0.5f; RUN(s, 2000); TOP(s, WARN_TPS_FAULT);
+    s.car.throttle_pct = 99.5f; RUN(s, 2000); TOP(s, WARN_TPS_FAULT);
+    s.car.throttle_pct = 18; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+    s.car.supported &= (uint16_t)~CAR_F_THROTTLE; s.car.valid &= (uint16_t)~CAR_F_THROTTLE;
+    RUN(s, 5000); TOP(s, WARN_NORMAL);                                          /* ECU never offered it: no fault */
+
+    TEST("O2 sensor: no rich/lean switch for 90 s, clears on the first switch");
+    fresh(&s);
+    s.o2_switching = false; s.car.o2_v = 0.05f;
+    RUN(s, 89000); TOP(s, WARN_NORMAL);
+    RUN(s, 1500); TOP(s, WARN_O2_SENSOR_FAULT);
+    s.car.o2_v = 0.8f; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+    RUN(s, 91000); TOP(s, WARN_O2_SENSOR_FAULT);                                /* stuck rich counts too */
+    s.o2_switching = true; RUN(s, 1000); TOP(s, WARN_NORMAL);
+
+    TEST("speed chime: 105 km/h, clears below 100, sound repeats");
+    fresh(&s);
+    s.car.speed_kmh = 104.9f; RUN(s, 2000); TOP(s, WARN_NORMAL);
+    s.car.speed_kmh = 105; sim_tick(&s, 100); TOP(s, WARN_SPEED_LIMIT);
+    CHECK(s.out.sound_loop == WARN_SPEED_LIMIT);
+    s.car.speed_kmh = 100; RUN(s, 2000); TOP(s, WARN_SPEED_LIMIT);
+    s.car.speed_kmh = 99.9f; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+
+    TEST("long idle: 10 minutes at a standstill, clears at 3 km/h");
+    fresh(&s);
+    s.car.speed_kmh = 0; s.car.rpm = 750;
+    RUN(s, 599000); TOP(s, WARN_NORMAL);
+    RUN(s, 1100); TOP(s, WARN_LONG_IDLE);
+    CHECK(s.out.idle_ms >= 600000u);
+    s.car.speed_kmh = 2; RUN(s, 2000); TOP(s, WARN_LONG_IDLE);
+    s.car.speed_kmh = 3; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+    CHECK(s.out.idle_ms == 0);
+}
+
+static void test_codes(void)
+{
+    static sim_t s;
+    TEST("check engine: stored codes, one sound per new code");
+    fresh(&s);
+    s.sound_once = 0;
+    s.car.dtc_count = 1; s.car.dtc[0] = 0x0155; sim_tick(&s, 100);
+    TOP(s, WARN_CHECK_ENGINE);
+    CHECK(s.out.sound_once & (1u << WARN_CHECK_ENGINE));
+    sim_tick(&s, 100); CHECK(s.out.sound_once == 0);
+    s.car.dtc_count = 2; s.car.dtc[1] = 0x0171; sim_tick(&s, 100);
+    CHECK(s.out.sound_once & (1u << WARN_CHECK_ENGINE));                             /* second code: second sound */
+    RUN(s, 5000); TOP(s, WARN_CHECK_ENGINE);
+    s.car.dtc_count = 0; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+
+    TEST("pending codes are separate from check engine");
+    fresh(&s);
+    s.car.pending_count = 1; s.car.pending[0] = 0x0171; sim_tick(&s, 100);
+    TOP(s, WARN_PENDING_CODES);
+    CHECK(!ON(s, WARN_CHECK_ENGINE));
+    CHECK(s.out.pending_code == 0x0171 && s.out.pending_new == 1);
+    s.car.dtc_count = 1; s.car.dtc[0] = 0x0171; sim_tick(&s, 100);                   /* it matured into a stored code */
+    TOP(s, WARN_CHECK_ENGINE);
+    CHECK(!ON(s, WARN_PENDING_CODES));
+
+    TEST("misfire codes (stored or pending) raise the alarm");
+    fresh(&s);
+    s.car.pending_count = 1; s.car.pending[0] = 0x0302; sim_tick(&s, 100);
+    TOP(s, WARN_MISFIRE);
+    CHECK(s.out.level == WARN_LEVEL_ALARM && s.out.misfire_code == 0x0302);
+    s.car.pending_count = 0; s.car.dtc_count = 1; s.car.dtc[0] = 0x0300; sim_tick(&s, 100);
+    TOP(s, WARN_MISFIRE);
+    s.car.dtc[0] = 0x0420; sim_tick(&s, 100); TOP(s, WARN_CHECK_ENGINE);             /* not a misfire code */
+    s.car.dtc[0] = 0x0305; sim_tick(&s, 100); TOP(s, WARN_CHECK_ENGINE);             /* four cylinders only */
+
+    char t[6];
+    car_dtc_to_text(0x0155, t); CHECK(strcmp(t, "P0155") == 0);
+    car_dtc_to_text(0x4123, t); CHECK(strcmp(t, "C0123") == 0);
+    car_dtc_to_text(0xC100, t); CHECK(strcmp(t, "U0100") == 0);
+}
+
+/* ------------------------------------------------------------------ 3. priority */
+
+static void test_priority(void)
+{
+    static sim_t s;
+    TEST("rule table: unique priorities, alarm before caution before info");
+    for (int a = WARN_NORMAL + 1; a < WARN_STATE_COUNT; a++) {
+        const warn_rule_info_t *ra = warn_rule_info((warn_state_t)a);
+        for (int b = a + 1; b < WARN_STATE_COUNT; b++) {
+            const warn_rule_info_t *rb = warn_rule_info((warn_state_t)b);
+            CHECK(ra->priority != rb->priority);
+            if (a == WARN_LINK_LOST || b == WARN_LINK_LOST) continue;                /* the layer, see below */
+            if (ra->level > rb->level) CHECK(ra->priority < rb->priority);
+            if (ra->level < rb->level) CHECK(ra->priority > rb->priority);
+        }
+    }
+
+    TEST("three alarms at once resolve in priority order");
+    fresh(&s);
+    s.car.coolant_c = 112; s.car.batt_v = 15.5f; s.car.rpm = 6300; RUN(s, 3000);
+    TOP(s, WARN_COOLANT_ALARM);
+    CHECK(ON(s, WARN_OVER_VOLTAGE) && ON(s, WARN_OVER_REV) && ON(s, WARN_COOLANT_CAUTION));
+    s.car.coolant_c = 90; sim_tick(&s, 100); TOP(s, WARN_OVER_VOLTAGE);
+    s.car.batt_v = 14.0f; sim_tick(&s, 100); TOP(s, WARN_OVER_REV);
+    s.car.rpm = 3000; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+
+    TEST("alarm beats caution beats info");
+    fresh(&s);
+    s.car.speed_kmh = 110; sim_tick(&s, 100); TOP(s, WARN_SPEED_LIMIT);              /* info */
+    s.car.batt_v = 12.5f; RUN(s, 5000); TOP(s, WARN_CHARGING_FAULT);            /* caution over info */
+    CHECK(ON(s, WARN_SPEED_LIMIT));
+    CHECK(s.out.sound_loop == WARN_NORMAL);                                          /* chime only while it owns the screen */
+    s.car.pending_count = 1; s.car.pending[0] = 0x0301; sim_tick(&s, 100); TOP(s, WARN_MISFIRE);   /* alarm over caution */
+    CHECK(ON(s, WARN_CHARGING_FAULT) && ON(s, WARN_SPEED_LIMIT));
+    s.car.pending_count = 0; sim_tick(&s, 100); TOP(s, WARN_CHARGING_FAULT);
+    s.car.batt_v = 14.0f; sim_tick(&s, 100); TOP(s, WARN_SPEED_LIMIT);
+
+    TEST("cautions among themselves");
+    fresh(&s);
+    s.car.dtc_count = 1; s.car.dtc[0] = 0x0420;
+    s.car.iat_c = 80; s.car.stft_pct = 30;
+    RUN(s, 12000);
+    TOP(s, WARN_IAT_HIGH);
+    CHECK(ON(s, WARN_FUEL_TRIM_LEAN) && ON(s, WARN_CHECK_ENGINE));
+    s.car.iat_c = 30; sim_tick(&s, 100); TOP(s, WARN_FUEL_TRIM_LEAN);
+    s.car.stft_pct = 0; sim_tick(&s, 100); TOP(s, WARN_CHECK_ENGINE);
+    s.car.coolant_c = 106; RUN(s, 2000); TOP(s, WARN_COOLANT_CAUTION);
+
+    TEST("info states among themselves");
+    fresh(&s);
+    s.car.coolant_c = 40; s.car.pending_count = 1; s.car.pending[0] = 0x0171; sim_tick(&s, 100);
+    TOP(s, WARN_PENDING_CODES);
+    CHECK(ON(s, WARN_ENGINE_COLD));
+    s.car.speed_kmh = 106; sim_tick(&s, 100); TOP(s, WARN_SPEED_LIMIT);
+}
+
+/* ------------------------------------------------------------------ 4. layers: link lost, sensor fault */
+
+static void test_link(void)
+{
+    static sim_t s;
+    TEST("link lost after 3 s of silence, back at the first reply");
+    fresh(&s);
+    s.sound_once = 0;
+    s.link_alive = false;
+    RUN(s, 2900); TOP(s, WARN_NORMAL);
+    CHECK(!s.out.stale);
+    RUN(s, 100); TOP(s, WARN_LINK_LOST);
+    CHECK(s.out.stale && s.out.level == WARN_LEVEL_CAUTION);
+    CHECK(s.sound_once == (1u << WARN_LINK_LOST));
+    RUN(s, 9000); CHECK(s.out.link_lost_ms == 12000u);
+    s.link_alive = true; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+    CHECK(!s.out.stale);
+
+    TEST("link lost covers an alarm; the alarm is kept, not judged, and returns with the link");
+    fresh(&s);
+    s.car.coolant_c = 113; RUN(s, 3000); TOP(s, WARN_COOLANT_ALARM);
+    s.link_alive = false; RUN(s, 3000);
+    TOP(s, WARN_LINK_LOST);
+    CHECK(ON(s, WARN_COOLANT_ALARM));                    /* still remembered underneath */
+    CHECK(s.out.sound_loop == WARN_NORMAL);              /* but no alarm sound on stale data */
+    s.car.coolant_c = 80; RUN(s, 5000);             /* whatever the struct holds meanwhile is ignored */
+    TOP(s, WARN_LINK_LOST); CHECK(ON(s, WARN_COOLANT_ALARM));
+    s.car.coolant_c = 113; s.link_alive = true; sim_tick(&s, 100);
+    TOP(s, WARN_COOLANT_ALARM);                          /* at once: no second 2 s hold */
+    s.link_alive = false; RUN(s, 4000); TOP(s, WARN_LINK_LOST);
+    s.car.coolant_c = 90; s.link_alive = true; sim_tick(&s, 100);
+    TOP(s, WARN_NORMAL);                                 /* cooled down meanwhile: clears on fresh data */
+
+    TEST("nothing new starts while the link is down");
+    fresh(&s);
+    s.link_alive = false; RUN(s, 3000);
+    s.car.batt_v = 15.8f; s.car.rpm = 6500; RUN(s, 10000);
+    TOP(s, WARN_LINK_LOST);
+    CHECK(!ON(s, WARN_OVER_VOLTAGE) && !ON(s, WARN_OVER_REV));
+    CHECK(s.out.active == (1u << WARN_LINK_LOST));
+    s.link_alive = true; sim_tick(&s, 100); TOP(s, WARN_OVER_REV);       /* fresh data: over-rev has no hold */
+    CHECK(!ON(s, WARN_OVER_VOLTAGE));                                    /* over-voltage serves its 2 s hold */
+    RUN(s, 2000); CHECK(ON(s, WARN_OVER_VOLTAGE));
+
+    TEST("no link by the end of the start-up self-check");
+    sim_power_on(&s);
+    RUN(s, 19900); TOP(s, WARN_BOOT);
+    CHECK(s.out.boot_ok == 1);
+    RUN(s, 200); TOP(s, WARN_LINK_LOST);
+}
+
+static void test_sensor_fault(void)
+{
+    static sim_t s;
+    TEST("sensor fault: a tile value missing for 2 s");
+    fresh(&s);
+    s.car.valid &= (uint16_t)~CAR_F_COOLANT;
+    RUN(s, 1900); TOP(s, WARN_NORMAL);
+    CHECK(s.out.missing & CAR_F_COOLANT);                /* the tile shows --- straight away */
+    CHECK(!(s.out.dead & CAR_F_COOLANT));
+    RUN(s, 100); TOP(s, WARN_SENSOR_FAULT);
+    CHECK(s.out.dead == CAR_F_COOLANT);
+    s.car.valid |= CAR_F_COOLANT; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+    CHECK(s.out.missing == 0);
+
+    TEST("an implausible value is a sensor fault, not a real reading");
+    fresh(&s);
+    s.car.coolant_c = 215; RUN(s, 5000);            /* PID 05 short circuit */
+    TOP(s, WARN_SENSOR_FAULT);
+    CHECK(!ON(s, WARN_COOLANT_ALARM) && !ON(s, WARN_COOLANT_CAUTION));
+    s.car.coolant_c = -40; RUN(s, 1000);            /* open circuit */
+    TOP(s, WARN_SENSOR_FAULT);
+    CHECK(!ON(s, WARN_ENGINE_COLD));
+    s.car.coolant_c = 92; s.car.batt_v = 3.0f; RUN(s, 3000);
+    TOP(s, WARN_SENSOR_FAULT); CHECK(s.out.dead == CAR_F_BATT);
+    CHECK(!ON(s, WARN_CHARGING_FAULT));
+
+    TEST("a short drop-out freezes the rules that use the value; a long one clears them");
+    fresh(&s);
+    s.car.coolant_c = 113; RUN(s, 3000); TOP(s, WARN_COOLANT_ALARM);
+    s.car.valid &= (uint16_t)~CAR_F_COOLANT;
+    RUN(s, 1500); TOP(s, WARN_COOLANT_ALARM);       /* glitch: alarm held */
+    s.car.valid |= CAR_F_COOLANT; sim_tick(&s, 100); TOP(s, WARN_COOLANT_ALARM);
+    s.car.valid &= (uint16_t)~CAR_F_COOLANT;
+    RUN(s, 2000); TOP(s, WARN_SENSOR_FAULT);        /* dead sensor: cannot claim an alarm any more */
+    CHECK(!ON(s, WARN_COOLANT_ALARM));
+
+    TEST("sensor fault is layered under a higher state: that state owns the screen, the tile still shows ---");
+    fresh(&s);
+    s.car.valid &= (uint16_t)~CAR_F_COOLANT; s.car.batt_v = 15.6f; RUN(s, 3000);
+    TOP(s, WARN_OVER_VOLTAGE);
+    CHECK(ON(s, WARN_SENSOR_FAULT));
+    CHECK(s.out.missing & CAR_F_COOLANT);
+    s.car.batt_v = 14.0f; sim_tick(&s, 100); TOP(s, WARN_SENSOR_FAULT);
+
+    TEST("a value the ECU never offered is not a fault");
+    sim_power_on(&s); sim_healthy(&s);
+    s.car.supported = CAR_F_TILES; s.car.valid = CAR_F_TILES;
+    RUN(s, 200000);
+    TOP(s, WARN_NORMAL);
+    CHECK(s.out.missing == 0);
+}
+
+/* ------------------------------------------------------------------ 5. boot */
+
+static void test_boot(void)
+{
+    static sim_t s;
+    TEST("start-up self-check: checks tick off in order, stays at least 3 s");
+    sim_power_on(&s);
+    s.link_alive = true;
+    RUN(s, 500); TOP(s, WARN_BOOT); CHECK(s.out.boot_ok == 1);
+    s.car.link_stage = CAR_LINK_BUS; sim_tick(&s, 100); CHECK(s.out.boot_ok == 2);
+    s.car.valid = CAR_F_RPM | CAR_F_SPEED; sim_tick(&s, 100); CHECK(s.out.boot_ok == 2);     /* out of order: waits */
+    s.car.link_stage = CAR_LINK_ECU; sim_tick(&s, 100); CHECK(s.out.boot_ok == 3);
+    s.car.valid |= CAR_F_COOLANT; s.car.coolant_c = 20; sim_tick(&s, 100); CHECK(s.out.boot_ok == 6);
+    s.car.valid |= CAR_F_BATT; s.car.batt_v = 12.5f; sim_tick(&s, 100); CHECK(s.out.boot_ok == 7);
+    RUN(s, 1900); TOP(s, WARN_BOOT);                /* T+ 2.9 s: still the boot screen */
+    RUN(s, 200); TOP(s, WARN_NORMAL);
+
+    TEST("no warning is judged during the self-check");
+    sim_power_on(&s); sim_healthy(&s);
+    s.car.coolant_c = 115; s.car.batt_v = 16;
+    RUN(s, 2900); TOP(s, WARN_BOOT);
+    CHECK(s.out.active == (1u << WARN_BOOT) && s.out.sound_once == 0);
+    RUN(s, 3000); TOP(s, WARN_COOLANT_ALARM);
+}
+
+/* ------------------------------------------------------------------ 6. sounds */
+
+static void test_sounds(void)
+{
+    static sim_t s;
+    TEST("one-shot sound fires exactly once per entry; repeat sound follows the screen owner");
+    fresh(&s);
+    int n = 0;
+    s.car.batt_v = 12.0f;
+    for (int i = 0; i < 100; i++) { sim_tick(&s, 100); if (s.out.sound_once & (1u << WARN_CHARGING_FAULT)) n++; }
+    CHECK(n == 1);
+    s.car.batt_v = 14.0f; RUN(s, 1000);
+    s.car.batt_v = 12.0f;
+    for (int i = 0; i < 100; i++) { sim_tick(&s, 100); if (s.out.sound_once & (1u << WARN_CHARGING_FAULT)) n++; }
+    CHECK(n == 2);
+    s.car.coolant_c = 112; RUN(s, 2500);
+    CHECK(s.out.sound_loop == WARN_COOLANT_ALARM);
+    s.car.coolant_c = 100; sim_tick(&s, 100);
+    CHECK(s.out.sound_loop == WARN_NORMAL);
+
+    TEST("states marked silent make no sound");
+    fresh(&s);
+    s.sound_once = 0;
+    s.car.valid &= (uint16_t)~CAR_F_SPEED; RUN(s, 3000); TOP(s, WARN_SENSOR_FAULT);
+    s.car.valid |= CAR_F_SPEED; s.car.coolant_c = 30; RUN(s, 1000); TOP(s, WARN_ENGINE_COLD);
+    CHECK(s.sound_once == 0 && s.out.sound_loop == WARN_NORMAL);
+}
+
+/* ------------------------------------------------------------------ 7. scenarios */
+
+static void test_scenarios(void)
+{
+    static sim_t s;
+    for (int sc = 0; sc < SCN_COUNT; sc++) {
+        char name[80];
+        snprintf(name, sizeof name, "scenario: %s", scenario_name((scenario_t)sc));
+        TEST(name);
+        const warn_state_t *exp = scenario_expected((scenario_t)sc);
+        warn_state_t seen[32];
+        int n = 0;
+        sim_power_on(&s);
+        for (uint32_t t = 0; t < scenario_length_ms((scenario_t)sc); t += SIM_TICK_MS) {
+            scenario_apply((scenario_t)sc, t, &s);
+            sim_tick(&s, SIM_TICK_MS);
+            if (n == 0 || seen[n - 1] != s.out.top) { if (n < 32) seen[n] = s.out.top; n++; }
+        }
+        int want = 0;
+        while (exp[want] != WARN_STATE_COUNT) want++;
+        bool same = n == want;
+        for (int i = 0; same && i < n; i++) same = seen[i] == exp[i];
+        s_checks++;
+        if (!same) {
+            s_fails++;
+            printf("  FAIL %s\n    got:     ", name);
+            for (int i = 0; i < n && i < 32; i++) printf(" %s", warn_state_id(seen[i]));
+            printf("\n    expected:");
+            for (int i = 0; i < want; i++) printf(" %s", warn_state_id(exp[i]));
+            printf("\n");
+        }
+    }
+}
+
+int main(void)
+{
+    test_reachable();
+    test_coolant();
+    test_voltage();
+    test_revs();
+    test_added_sensors();
+    test_codes();
+    test_priority();
+    test_link();
+    test_sensor_fault();
+    test_boot();
+    test_sounds();
+    test_scenarios();
+    printf("%d tests, %d checks, %d failed\n", s_tests, s_checks, s_fails);
+    return s_fails ? 1 : 0;
+}

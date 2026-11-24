@@ -1,0 +1,502 @@
+/* screen_normal.c - the normal driving layout (mock-up v2 screen 2) and every state that is
+ * drawn on top of it: band cautions / alarms, info states, link lost, sensor fault.
+ *
+ * As in the mock-up, a warning changes only: the header line (text, or a solid band), the
+ * colour of one tile's digits, that tile's two caption lines, and the status line.
+ * States about a value that has no tile of its own (intake air, fuel trim, throttle, O2)
+ * borrow the lower-right tile; the battery voltage then moves to that tile's second caption.
+ */
+#include "screens.h"
+
+#include <stdarg.h>
+#include <string.h>
+
+#define CX 136
+#define CY 268
+#define CR 96
+#define A0 135.0f
+#define SWEEP 270.0f
+#define T_MIN 40.0f
+#define T_MAX 120.0f
+#define RPM_N 35
+#define RPM_MAX 7000.0f
+#define RPM_RED_FROM 29          /* segment 29 starts at 5800 r/min */
+#define AUX_N 24
+#define AUX_X 544
+#define AUX_W 240
+
+static struct {
+    lv_obj_t *band, *band_txt, *head, *head_right;
+    lv_obj_t *rpmbar, *rpm_mark, *div1, *div2;
+    lv_obj_t *c_val, *c_num, *c_sub1, *c_sub2;
+    lv_obj_t *frame, *spd_lbl, *spd, *kmh, *rpm;
+    lv_obj_t *aux_title, *aux_jp, *aux_num, *aux_unit, *aux_bar, *aux_mark[2], *aux_lab[4], *aux_sub1, *aux_sub2;
+    lv_obj_t *underline[4];
+    lv_obj_t *st_line, *st_sq[5], *st_txt, *time;
+} n;
+
+/* what the layout should show this tick */
+typedef struct {
+    int      band;                      /* 0 = header text, 1 = caution band, 2 = alarm band */
+    char     head[120];
+    ui_col_t c_col, r_col;
+    char     c_sub1[48], c_sub2[48];
+    ui_col_t c_sub1_col, c_sub2_col;
+    int      rpm_mark;                  /* r/min of the off-white marker, 0 = none */
+    bool     rpm_blink;
+    const char *aux_title, *aux_jp, *aux_unit;
+    char     aux_val[12];
+    ui_col_t aux_col;
+    float    aux_min, aux_max, aux_v;
+    bool     aux_has;                   /* false = "---", empty bar */
+    int      aux_marks;
+    float    aux_mark[2];
+    char     aux_lab[4][8];             /* scale: min, mark 1, mark 2, max */
+    char     aux_sub1[48], aux_sub2[48];
+    ui_col_t aux_sub1_col, aux_sub2_col;
+    ui_col_t st_col;
+    char     st[120];
+    char     time[24];
+} vm_t;
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+static float temp_angle(float t) { return A0 + SWEEP * (clampf(t, T_MIN, T_MAX) - T_MIN) / (T_MAX - T_MIN); }
+
+static int title_gap(const char *latin)
+{
+    return ui_text_width(&font_bc600_22, latin) + ui_space_width(&font_bc600_22) + 6;
+}
+
+/* "COOLANT" + kanji caption 6 px after the trailing space, as the mock-up's <tspan dx="6"> */
+static lv_obj_t *title(lv_obj_t *p, int x, int y, const char *latin, const char *kanji, lv_obj_t **jp_out)
+{
+    lv_obj_t *l = ui_text(p, x, y, UI_START, &font_bc600_22, UI_O, latin);
+    lv_obj_t *j = ui_text(p, x + title_gap(latin), y, UI_START, &font_jp_18, UI_O, kanji);
+    if (jp_out) *jp_out = j;
+    return l;
+}
+
+static lv_obj_t *hline(lv_obj_t *p, int x0, int x1, int y, int width, ui_col_t c)
+{
+    lv_point_t pts[2] = { { x0, y }, { x1, y } };
+    return ui_path(p, pts, 2, width, c);
+}
+
+void scr_normal_create(lv_obj_t *p)
+{
+    /* header: plain text line, or a solid band */
+    n.head = ui_text(p, 16, 28, UI_START, &font_bc600_22, UI_O, "");
+    n.head_right = ui_text(p, 784, 28, UI_END, &font_bc600_22, UI_WH, "ESTIMA // SYSTEM");
+    n.band = ui_rect(p, 0, 0, 800, 36, UI_O);
+    n.band_txt = ui_text(p, 16, 27, UI_START, &font_bc700_26, UI_K, "");
+
+    /* RPM strip: 35 segments of 200 r/min, red from 5800, scale underneath */
+    n.rpmbar = ui_segbar(p, 16, 40, 768, 28, RPM_N, 4, UI_O, UI_R, RPM_RED_FROM);
+    for (int k = 0; k <= 7; k++) {
+        float x = 16.0f + 768.0f * k / 7.0f;
+        int lx = round_i(x) + (k == 7 ? -1 : k == 0 ? 1 : 0);
+        ui_col_t c = k >= 6 ? UI_R : UI_O;
+        char t[16];
+        ui_rect(p, lx - 1, 71, 2, 6, c);
+        snprintf(t, sizeof t, k == 7 ? "7 x1000 r/min" : "%d", k);
+        if (k == 7) ui_text(p, 778, 90, UI_END, &font_bc600_14, c, t);
+        else        ui_text(p, k == 0 ? 22 : round_i(x + 6), 90, UI_START, &font_bc600_14, c, t);
+    }
+    n.rpm_mark = ui_rect(p, 0, 36, 2, 36, UI_WH);
+    n.div1 = hline(p, 16, 783, 96, 1, UI_O);
+
+    /* left: coolant arc gauge 40..120 C; outer zone orange 105..110, red 110..120 */
+    title(p, 16, 124, "COOLANT", "冷却水温", NULL);
+    ui_arc(p, CX, CY, CR, 2, UI_O, A0, A0 + SWEEP);
+    ui_arc(p, CX, CY, CR + 12, 4, UI_O, temp_angle(WARN_COOLANT_CAUTION_ON_C), temp_angle(WARN_COOLANT_ALARM_ON_C));
+    ui_arc(p, CX, CY, CR + 12, 4, UI_R, temp_angle(WARN_COOLANT_ALARM_ON_C), A0 + SWEEP);
+    n.c_val = ui_arc(p, CX, CY, CR, 14, UI_O, A0, A0);
+    n.c_num = ui_text(p, 136, 298, UI_MIDDLE, &font_bc600_92, UI_O, "");
+    ui_text(p, 136, 346, UI_MIDDLE, &font_bc600_24, UI_O, DEGC);
+    ui_text(p, 50, 364, UI_MIDDLE, &font_bc600_14, UI_O, "40");
+    ui_text(p, 222, 364, UI_MIDDLE, &font_bc600_14, UI_R, "120");
+    n.c_sub1 = ui_text(p, 16, 398, UI_START, &font_bc600_18, UI_G, "");
+    n.c_sub2 = ui_text(p, 16, 420, UI_START, &font_bc600_18, UI_R, "");
+
+    /* centre: speed frame with corner brackets */
+    static const lv_point_t frame[5] = { { 276, 108 }, { 523, 108 }, { 523, 424 }, { 276, 424 }, { 276, 108 } };
+    n.frame = ui_path(p, frame, 5, 1, UI_O);
+    /* corner brackets, 3 px: { x, y, w, h } of the horizontal and the vertical arm */
+    static const int16_t br[8][4] = {
+        { 269, 101, 21, 3 }, { 269, 101, 3, 21 },   { 510, 101, 21, 3 }, { 528, 101, 3, 21 },
+        { 269, 428, 21, 3 }, { 269, 410, 3, 21 },   { 510, 428, 21, 3 }, { 528, 410, 3, 21 } };
+    for (int i = 0; i < 8; i++) ui_rect(p, br[i][0], br[i][1], br[i][2], br[i][3], UI_O);
+    n.spd_lbl = ui_text(p, 290, 136, UI_START, &font_bc600_20, UI_O, "CURRENT SPEED");
+    ui_text(p, 290, 160, UI_START, &font_jp_18, UI_O, "速度");
+    n.spd = ui_text(p, 400, 332, UI_MIDDLE, &font_bc600_168, UI_WH, "");
+    n.kmh = ui_text(p, 400, 372, UI_MIDDLE, &font_bc600_26, UI_WH, "km/h");
+    ui_text(p, 290, 412, UI_START, &font_bc600_16, UI_O, "ESTIMA ACR30W");
+    ui_text(p, 510, 412, UI_END, &font_bc600_16, UI_O, "2AZ-FE");
+
+    /* right, top: RPM digits */
+    title(p, 544, 124, "ENGINE", "回転数", NULL);
+    n.rpm = ui_text(p, 724, 194, UI_END, &font_bc600_72, UI_O, "");
+    ui_text(p, 732, 194, UI_START, &font_bc600_20, UI_O, "r/min");
+    n.div2 = hline(p, 544, 783, 214, 1, UI_O);
+
+    /* right, bottom: battery (or the value a caution is about) */
+    n.aux_title = title(p, AUX_X, 244, "BATTERY", "電圧", &n.aux_jp);
+    n.aux_num = ui_text(p, 724, 314, UI_END, &font_bc600_72, UI_O, "");
+    n.aux_unit = ui_text(p, 732, 314, UI_START, &font_bc600_28, UI_O, "V");
+    n.aux_bar = ui_segbar(p, AUX_X, 330, AUX_W, 18, AUX_N, 3, UI_O, UI_O, 0);
+    for (int i = 0; i < 2; i++) n.aux_mark[i] = ui_rect(p, 0, 326, 2, 28, UI_R);
+    n.aux_lab[0] = ui_text(p, AUX_X, 370, UI_START, &font_bc600_14, UI_O, "");
+    n.aux_lab[1] = ui_text(p, AUX_X, 370, UI_MIDDLE, &font_bc600_14, UI_R, "");
+    n.aux_lab[2] = ui_text(p, AUX_X, 370, UI_MIDDLE, &font_bc600_14, UI_R, "");
+    n.aux_lab[3] = ui_text(p, AUX_X + AUX_W, 370, UI_END, &font_bc600_14, UI_O, "");
+    n.aux_sub1 = ui_text(p, AUX_X, 398, UI_START, &font_bc600_18, UI_G, "");
+    n.aux_sub2 = ui_text(p, AUX_X, 420, UI_START, &font_bc600_18, UI_O, "");
+
+    /* link lost: dashed underline under each held value */
+    static const int16_t ul[4][3] = { { 76, 196, 312 }, { 320, 480, 346 }, { 604, 724, 204 }, { 604, 724, 322 } };
+    for (int i = 0; i < 4; i++) {
+        n.underline[i] = hline(p, ul[i][0], ul[i][1], ul[i][2], 3, UI_O);
+        ui_path_dashed(n.underline[i], true);
+    }
+
+    /* status line */
+    n.st_line = hline(p, 16, 783, 436, 1, UI_G);
+    for (int q = 0; q < 5; q++) {
+        n.st_sq[q] = ui_rect(p, 16 + q * 18, 452, 12, 12, UI_G);
+        ui_blink_add(n.st_sq[q], 1000, (uint16_t)((1000 - 200 * q) % 1000));     /* blink in turn */
+    }
+    n.st_txt = ui_text(p, 38, 464, UI_START, &font_bc600_20, UI_G, "");
+    n.time = ui_text(p, 784, 464, UI_END, &font_bc600_20, UI_O, "");
+}
+
+/* ------------------------------------------------------------------ what to show */
+
+static void aux_battery(vm_t *v, const car_data_t *car)
+{
+    v->aux_title = "BATTERY"; v->aux_jp = "電圧"; v->aux_unit = "V";
+    snprintf(v->aux_val, sizeof v->aux_val, "%.1f", (double)car->batt_v);
+    v->aux_col = UI_O;
+    v->aux_min = 10.0f; v->aux_max = 16.0f; v->aux_v = car->batt_v; v->aux_has = true;
+    v->aux_marks = 2; v->aux_mark[0] = WARN_LOWBATT_ON_V; v->aux_mark[1] = WARN_OVERVOLT_ON_V;
+    strcpy(v->aux_lab[0], "10"); snprintf(v->aux_lab[1], 8, "%.1f", (double)WARN_LOWBATT_ON_V);
+    snprintf(v->aux_lab[2], 8, "%.0f", (double)WARN_OVERVOLT_ON_V); strcpy(v->aux_lab[3], "16");
+    if (car->rpm < WARN_ENGINE_OFF_RPM) { strcpy(v->aux_sub1, "ENGINE OFF // ON BATTERY"); v->aux_sub1_col = UI_O; }
+    else                                { strcpy(v->aux_sub1, "CHARGING OK"); v->aux_sub1_col = UI_G; }
+    strcpy(v->aux_sub2, "K-LINE 9600 BAUD"); v->aux_sub2_col = UI_O;
+}
+
+/* the lower-right tile shows another value; battery voltage moves to its second caption */
+static void aux_other(vm_t *v, const car_data_t *car, const char *title_s, const char *jp, const char *unit,
+                      float min, float max, float val, bool has)
+{
+    v->aux_title = title_s; v->aux_jp = jp; v->aux_unit = unit;
+    v->aux_col = UI_WH;
+    v->aux_min = min; v->aux_max = max; v->aux_v = val; v->aux_has = has;
+    v->aux_marks = 0;
+    v->aux_lab[1][0] = v->aux_lab[2][0] = '\0';
+    v->aux_sub1_col = UI_R;
+    if (warn_field_ok(car, CAR_F_BATT)) snprintf(v->aux_sub2, sizeof v->aux_sub2, "BATTERY %.1f V", (double)car->batt_v);
+    else                                strcpy(v->aux_sub2, "BATTERY --- V");
+    v->aux_sub2_col = UI_O;
+    if (!has) strcpy(v->aux_val, "---");
+}
+
+static void band(vm_t *v, int level, const char *fmt, ...)
+{
+    char body[96];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(body, sizeof body, fmt, ap);
+    va_end(ap);
+    v->band = level;
+    snprintf(v->head, sizeof v->head, "%s // %s", level == 2 ? "WARNING // 警告" : "CAUTION // 注意", body);
+}
+
+static void build(vm_t *v, const car_data_t *car, const warn_out_t *out)
+{
+    memset(v, 0, sizeof *v);
+    strcpy(v->head, "SYSTEM STATUS: NORMAL OPERATION // 通常運転");
+    v->c_col = v->r_col = UI_O;
+    strcpy(v->c_sub1, "NORMAL 85 - 95 " DEGC); v->c_sub1_col = UI_G;
+    snprintf(v->c_sub2, sizeof v->c_sub2, "CAUTION %.0f // ALARM %.0f",
+             (double)WARN_COOLANT_CAUTION_ON_C, (double)WARN_COOLANT_ALARM_ON_C);
+    v->c_sub2_col = UI_R;
+    aux_battery(v, car);
+    v->st_col = UI_G;
+    strcpy(v->st, "STATUS: ALL SYSTEMS NOMINAL // 全系統正常");
+    fmt_uptime(v->time, sizeof v->time, car->now_ms);
+
+    char code[6], t[16];
+    float trim = car->stft_pct + car->ltft_pct;
+
+    switch (out->top) {
+        case WARN_COOLANT_CAUTION:
+            band(v, 1, "COOLANT HIGH %d " DEGC " // 水温上昇", round_i(car->coolant_c));
+            v->c_col = UI_WH;
+            snprintf(v->c_sub1, sizeof v->c_sub1, "OVER %.0f " DEGC " // EASE OFF", (double)WARN_COOLANT_CAUTION_ON_C);
+            v->c_sub1_col = UI_WH;
+            snprintf(v->c_sub2, sizeof v->c_sub2, "ALARM AT %.0f " DEGC, (double)WARN_COOLANT_ALARM_ON_C);
+            v->st_col = UI_O;
+            strcpy(v->st, "STATUS: COOLANT HIGH // REDUCE LOAD // 水温上昇");
+            break;
+
+        case WARN_ENGINE_COLD:
+        case WARN_COLD_OVER_REV:
+            snprintf(v->c_sub1, sizeof v->c_sub1, "COLD // UNDER %.0f " DEGC, (double)WARN_COLD_BELOW_C);
+            snprintf(v->c_sub2, sizeof v->c_sub2, "KEEP REVS UNDER %.0f", (double)WARN_COLD_REV_ON_RPM);
+            v->c_sub1_col = v->c_sub2_col = UI_WH;
+            v->rpm_mark = (int)WARN_COLD_REV_ON_RPM;
+            if (out->top == WARN_ENGINE_COLD) {
+                strcpy(v->head, "SYSTEM STATUS: ENGINE COLD // 暖機中");
+                v->st_col = UI_WH;
+                strcpy(v->st, "STATUS: WARMING UP // KEEP REVS LOW // 暖機中");
+            } else {
+                band(v, 1, "ENGINE COLD // EASE OFF // 暖機中");
+                v->r_col = UI_WH;
+                v->st_col = UI_O;
+                snprintf(v->st, sizeof v->st, "STATUS: COLD ENGINE // %d ABOVE %.0f r/min // 暖機中",
+                         round_i(car->rpm / 10.0f) * 10, (double)WARN_COLD_REV_ON_RPM);
+            }
+            break;
+
+        case WARN_CHARGING_FAULT:
+            band(v, 1, "ALTERNATOR NOT CHARGING // 充電異常");
+            v->aux_col = UI_WH;
+            snprintf(v->aux_sub1, sizeof v->aux_sub1, "NOT CHARGING // UNDER %.1f V", (double)WARN_CHARGE_ON_V);
+            v->aux_sub1_col = UI_R;
+            strcpy(v->aux_sub2, "RUNNING ON BATTERY ONLY"); v->aux_sub2_col = UI_WH;
+            v->st_col = UI_O;
+            strcpy(v->st, "STATUS: CHARGING FAULT // SWITCH OFF LOADS // 充電異常");
+            break;
+
+        case WARN_OVER_VOLTAGE:
+            band(v, 2, "OVER-VOLTAGE %.1f V // 過電圧", (double)car->batt_v);
+            v->aux_col = UI_WH;
+            snprintf(v->aux_sub1, sizeof v->aux_sub1, "OVER %.1f V // REGULATOR FAULT", (double)WARN_OVERVOLT_ON_V);
+            v->aux_sub1_col = UI_R;
+            strcpy(v->aux_sub2, "HAVE IT CHECKED NOW"); v->aux_sub2_col = UI_WH;
+            v->st_col = UI_R;
+            snprintf(v->st, sizeof v->st, "STATUS: OVER-VOLTAGE // %.1f V ABOVE %.1f V // 過電圧",
+                     (double)car->batt_v, (double)WARN_OVERVOLT_ON_V);
+            break;
+
+        case WARN_OVER_REV:
+            band(v, 2, "OVER-REV // EASE OFF // 過回転");
+            v->r_col = UI_WH;
+            v->rpm_blink = true;
+            v->st_col = UI_R;
+            snprintf(v->st, sizeof v->st, "STATUS: OVER-REV // %d ABOVE %.0f r/min // 過回転",
+                     round_i(car->rpm / 10.0f) * 10, (double)WARN_OVERREV_ON_RPM);
+            break;
+
+        case WARN_MISFIRE:
+            car_dtc_to_text(out->misfire_code, code);
+            band(v, 2, "ENGINE MISFIRE %s // 失火", code);
+            v->r_col = UI_WH;
+            v->st_col = UI_R;
+            if ((out->misfire_code & 0xF) == 0) strcpy(v->st, "STATUS: RANDOM MISFIRE // EASE OFF // 失火");
+            else snprintf(v->st, sizeof v->st, "STATUS: MISFIRE CYLINDER %d // EASE OFF // 失火", out->misfire_code & 0xF);
+            break;
+
+        case WARN_LINK_LOST:
+            band(v, 1, "LINK LOST // NO DATA // 通信断");
+            fmt_mmss(t, sizeof t, out->link_lost_ms);
+            strcpy(v->c_sub1, "LAST KNOWN VALUE");
+            snprintf(v->c_sub2, sizeof v->c_sub2, "NO DATA FOR %s", t);
+            v->c_sub1_col = v->c_sub2_col = UI_O;
+            strcpy(v->aux_sub1, "LAST KNOWN VALUE");
+            strcpy(v->aux_sub2, "OBD ADAPTER SILENT");
+            v->aux_sub1_col = v->aux_sub2_col = UI_O;
+            v->st_col = UI_O;
+            snprintf(v->st, sizeof v->st, "RECONNECTING // TRY %d // 再接続中", car->reconnect_try);
+            snprintf(v->time, sizeof v->time, "NO DATA %s", t);
+            break;
+
+        case WARN_SENSOR_FAULT: {
+            uint16_t d = out->dead & CAR_F_TILES;
+            const char *what = d == CAR_F_COOLANT ? "COOLANT" : d == CAR_F_RPM ? "ENGINE SPEED" :
+                               d == CAR_F_SPEED ? "VEHICLE SPEED" : d == CAR_F_BATT ? "BATTERY VOLTAGE" : "SEVERAL";
+            if (d == CAR_F_BATT || d == CAR_F_RPM || d == CAR_F_SPEED) band(v, 1, "%s NO SIGNAL // 信号異常", what);
+            else if (d == CAR_F_COOLANT)                               band(v, 1, "COOLANT SENSOR NO SIGNAL // 信号異常");
+            else                                                       band(v, 1, "SEVERAL SIGNALS MISSING // 信号異常");
+            v->st_col = UI_O;
+            snprintf(v->st, sizeof v->st, "STATUS: %s SIGNAL%s MISSING // 信号異常", what, d == (d & -d) ? "" : "S");
+            break;
+        }
+
+        case WARN_IAT_HIGH:
+            band(v, 1, "INTAKE AIR HOT %d " DEGC " // 吸気高温", round_i(car->iat_c));
+            aux_other(v, car, "INTAKE AIR", "吸気温", DEGC, -20.0f, 100.0f, car->iat_c, true);
+            snprintf(v->aux_val, sizeof v->aux_val, "%d", round_i(car->iat_c));
+            v->aux_marks = 1; v->aux_mark[0] = WARN_IAT_ON_C;
+            strcpy(v->aux_lab[0], "-20"); snprintf(v->aux_lab[1], 8, "%.0f", (double)WARN_IAT_ON_C); strcpy(v->aux_lab[3], "100");
+            snprintf(v->aux_sub1, sizeof v->aux_sub1, "OVER %.0f " DEGC " // HEAT SOAK", (double)WARN_IAT_ON_C);
+            v->st_col = UI_O;
+            strcpy(v->st, "STATUS: INTAKE AIR HOT // LESS POWER // 吸気高温");
+            break;
+
+        case WARN_FUEL_TRIM_LEAN:
+        case WARN_FUEL_TRIM_RICH: {
+            bool lean = out->top == WARN_FUEL_TRIM_LEAN;
+            band(v, 1, "FUEL MIXTURE %s %+d %% // %s", lean ? "LEAN" : "RICH", round_i(trim), lean ? "燃料希薄" : "燃料過濃");
+            aux_other(v, car, "FUEL TRIM", "燃料補正", "%", -40.0f, 40.0f, trim, true);
+            snprintf(v->aux_val, sizeof v->aux_val, "%+d", round_i(trim));
+            v->aux_marks = 2; v->aux_mark[0] = WARN_TRIM_RICH_ON_PCT; v->aux_mark[1] = WARN_TRIM_LEAN_ON_PCT;
+            strcpy(v->aux_lab[0], "-40"); snprintf(v->aux_lab[1], 8, "%+.0f", (double)WARN_TRIM_RICH_ON_PCT);
+            snprintf(v->aux_lab[2], 8, "%+.0f", (double)WARN_TRIM_LEAN_ON_PCT); strcpy(v->aux_lab[3], "+40");
+            if (lean) snprintf(v->aux_sub1, sizeof v->aux_sub1, "LEAN // OVER %+.0f %%", (double)WARN_TRIM_LEAN_ON_PCT);
+            else      snprintf(v->aux_sub1, sizeof v->aux_sub1, "RICH // UNDER %+.0f %%", (double)WARN_TRIM_RICH_ON_PCT);
+            v->st_col = UI_O;
+            if (lean) strcpy(v->st, "STATUS: RUNNING LEAN // CHECK FOR AIR LEAKS // 燃料希薄");
+            else      strcpy(v->st, "STATUS: RUNNING RICH // HAVE IT CHECKED // 燃料過濃");
+            break;
+        }
+
+        case WARN_TPS_FAULT: {
+            bool have = (car->valid & CAR_F_THROTTLE) != 0;
+            band(v, 1, "THROTTLE SENSOR FAULT // 開度異常");
+            aux_other(v, car, "THROTTLE", "開度", "%", 0.0f, 100.0f, car->throttle_pct, have);
+            if (have) snprintf(v->aux_val, sizeof v->aux_val, "%d", round_i(car->throttle_pct));
+            strcpy(v->aux_lab[0], "0"); strcpy(v->aux_lab[3], "100");
+            strcpy(v->aux_sub1, have ? "READING OUT OF RANGE" : "NO VALID READING");
+            v->st_col = UI_O;
+            strcpy(v->st, "STATUS: THROTTLE SIGNAL FAULT // 開度異常");
+            break;
+        }
+
+        case WARN_O2_SENSOR_FAULT:
+            band(v, 1, "O2 SENSOR NOT SWITCHING // 空燃比異常");
+            aux_other(v, car, "O2 SENSOR", "空燃比", "V", 0.0f, 1.0f, car->o2_v, true);
+            snprintf(v->aux_val, sizeof v->aux_val, "%.2f", (double)car->o2_v);
+            v->aux_marks = 1; v->aux_mark[0] = WARN_O2_MID_V;
+            strcpy(v->aux_lab[0], "0"); snprintf(v->aux_lab[1], 8, "%.2f", (double)WARN_O2_MID_V); strcpy(v->aux_lab[3], "1.0");
+            strcpy(v->aux_sub1, car->o2_v > WARN_O2_MID_V ? "STUCK ON THE RICH SIDE" : "STUCK ON THE LEAN SIDE");
+            v->st_col = UI_O;
+            strcpy(v->st, "STATUS: O2 SENSOR FAULT // HAVE IT CHECKED // 空燃比異常");
+            break;
+
+        case WARN_SPEED_LIMIT:
+            strcpy(v->head, "SYSTEM STATUS: SPEED WARNING // 速度警告");
+            v->st_col = UI_WH;
+            snprintf(v->st, sizeof v->st, "STATUS: OVER %.0f KM/H // SPEED CHIME // 速度警告", (double)WARN_SPEED_CHIME_ON_KMH);
+            break;
+
+        case WARN_PENDING_CODES:
+            car_dtc_to_text(out->pending_code, code);
+            strcpy(v->head, "SYSTEM STATUS: PENDING FAULT CODE // 未確定");
+            v->st_col = UI_WH;
+            snprintf(v->st, sizeof v->st, "STATUS: PENDING %s // %d CODE%s NOT CONFIRMED // 未確定",
+                     code, out->pending_new, out->pending_new == 1 ? "" : "S");
+            break;
+
+        case WARN_LONG_IDLE: {
+            char up[24];
+            fmt_uptime(up, sizeof up, out->idle_ms);
+            strcpy(v->head, "SYSTEM STATUS: LONG IDLE // 停車中");
+            v->st_col = UI_WH;
+            snprintf(v->st, sizeof v->st, "STATUS: IDLING FOR %s // ENGINE RUNNING // 停車中", up + 3);
+            break;
+        }
+
+        default:
+            break;
+    }
+}
+
+/* ------------------------------------------------------------------ draw it */
+
+void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
+{
+    static vm_t v;
+    build(&v, car, out);
+    const bool stale = out->stale;
+    /* a tile shows "---" when its value is missing (not while stale: then it is the last known value) */
+    const uint16_t miss = stale ? 0 : (uint16_t)((out->missing | ~car->supported) & CAR_F_TILES);
+    const ui_col_t st_col = v.st_col;
+
+    /* header or band */
+    ui_show(n.band, v.band != 0);
+    ui_show(n.band_txt, v.band != 0);
+    ui_show(n.head, v.band == 0);
+    ui_show(n.head_right, v.band == 0);
+    if (v.band) { ui_rect_col(n.band, v.band == 2 ? UI_R : UI_O); ui_text_set(n.band_txt, v.head); }
+    else        ui_text_set(n.head, v.head);
+
+    /* RPM strip */
+    bool rpm_ok = !(miss & CAR_F_RPM);
+    int lit = (!rpm_ok || stale) ? 0 : round_i((car->rpm < 0 ? 0 : car->rpm > RPM_MAX ? RPM_MAX : car->rpm) / 200.0f);
+    ui_segbar_set(n.rpmbar, lit);
+    ui_segbar_hide_lit_from(n.rpmbar, v.rpm_blink && !ui_blink_on(car->now_ms, 500, still) ? RPM_RED_FROM : -1);
+    ui_show(n.rpm_mark, v.rpm_mark > 0);
+    if (v.rpm_mark > 0) lv_obj_set_x(n.rpm_mark, round_i(16.0f + 768.0f * v.rpm_mark / RPM_MAX) - 1);
+    ui_path_dashed(n.div1, stale);
+    ui_path_dashed(n.div2, stale);
+
+    /* coolant */
+    bool c_ok = !(miss & CAR_F_COOLANT);
+    if (c_ok) ui_text_fmt(n.c_num, "%d", round_i(car->coolant_c));
+    else {
+        ui_text_set(n.c_num, "---");
+        v.c_col = UI_WH;
+        strcpy(v.c_sub1, "NO VALID READING"); v.c_sub1_col = UI_R;
+        strcpy(v.c_sub2, "OTHER VALUES ARE LIVE"); v.c_sub2_col = UI_O;
+    }
+    ui_text_col(n.c_num, v.c_col);
+    ui_arc_set(n.c_val, A0, (c_ok && !stale) ? temp_angle(car->coolant_c) : A0);
+    ui_text_set(n.c_sub1, v.c_sub1); ui_text_col(n.c_sub1, v.c_sub1_col);
+    ui_text_set(n.c_sub2, v.c_sub2); ui_text_col(n.c_sub2, v.c_sub2_col);
+
+    /* speed */
+    ui_path_dashed(n.frame, stale);
+    ui_text_set(n.spd_lbl, stale ? "LAST KNOWN SPEED" : "CURRENT SPEED");
+    if (miss & CAR_F_SPEED) ui_text_set(n.spd, "---");
+    else                    ui_text_fmt(n.spd, "%d", round_i(car->speed_kmh));
+    ui_text_col(n.spd, stale ? UI_O : UI_WH);
+    ui_text_col(n.kmh, stale ? UI_O : UI_WH);
+
+    /* RPM digits */
+    if (rpm_ok) ui_text_fmt(n.rpm, "%d", round_i(car->rpm / 10.0f) * 10);
+    else        ui_text_set(n.rpm, "---");
+    ui_text_col(n.rpm, rpm_ok ? v.r_col : UI_WH);
+
+    /* lower-right tile */
+    bool is_batt = strcmp(v.aux_title, "BATTERY") == 0;
+    if (is_batt && (miss & CAR_F_BATT)) {
+        v.aux_has = false;
+        strcpy(v.aux_val, "---"); v.aux_col = UI_WH;
+        strcpy(v.aux_sub1, "NO VALID READING"); v.aux_sub1_col = UI_R;
+        strcpy(v.aux_sub2, "OTHER VALUES ARE LIVE"); v.aux_sub2_col = UI_O;
+    }
+    ui_text_set(n.aux_title, v.aux_title);
+    ui_text_set(n.aux_jp, v.aux_jp);
+    ui_text_x(n.aux_jp, AUX_X + title_gap(v.aux_title));
+    ui_text_set(n.aux_num, v.aux_val);
+    ui_text_col(n.aux_num, v.aux_col);
+    ui_text_set(n.aux_unit, v.aux_unit);
+    float span = v.aux_max - v.aux_min, frac = (v.aux_v - v.aux_min) / span;
+    frac = frac < 0 ? 0 : frac > 1 ? 1 : frac;
+    ui_segbar_set(n.aux_bar, (v.aux_has && !stale) ? round_i(frac * AUX_N) : 0);
+    for (int i = 0; i < 2; i++) {
+        bool on = i < v.aux_marks;
+        int mx = AUX_X + round_i(AUX_W * (v.aux_mark[i] - v.aux_min) / span);
+        ui_show(n.aux_mark[i], on);
+        ui_show(n.aux_lab[1 + i], on);
+        if (on) { lv_obj_set_x(n.aux_mark[i], mx - 1); ui_text_x(n.aux_lab[1 + i], mx); }
+    }
+    for (int i = 0; i < 4; i++) ui_text_set(n.aux_lab[i], v.aux_lab[i]);
+    ui_text_set(n.aux_sub1, v.aux_sub1); ui_text_col(n.aux_sub1, v.aux_sub1_col);
+    ui_text_set(n.aux_sub2, v.aux_sub2); ui_text_col(n.aux_sub2, v.aux_sub2_col);
+
+    for (int i = 0; i < 4; i++) ui_show(n.underline[i], stale);
+
+    /* status line */
+    ui_path_col(n.st_line, st_col);
+    for (int q = 0; q < 5; q++) {
+        ui_rect_col(n.st_sq[q], st_col);
+        ui_show(n.st_sq[q], q == 0 || stale);
+    }
+    ui_text_x(n.st_txt, stale ? 112 : 38);
+    ui_text_set(n.st_txt, v.st);
+    ui_text_col(n.st_txt, st_col);
+    ui_text_set(n.time, v.time);
+}
