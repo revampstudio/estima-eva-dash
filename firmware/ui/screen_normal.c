@@ -26,7 +26,7 @@
 #define AUX_W 240
 
 static struct {
-    lv_obj_t *band, *band_txt, *head, *head_right;
+    lv_obj_t *band_win, *band, *band_txt, *head, *head_right;
     lv_obj_t *rpmbar, *rpm_mark, *div1, *div2;
     lv_obj_t *c_val, *c_num, *c_sub1, *c_sub2;
     lv_obj_t *frame, *spd_lbl, *spd, *kmh, *rpm;
@@ -34,6 +34,11 @@ static struct {
     lv_obj_t *underline[4];
     lv_obj_t *st_line, *st_sq[5], *st_txt, *time;
 } n;
+
+/* gauges glide between readings (ui_glide); numerals do not */
+static ui_glide_t g_rpm, g_temp, g_aux;
+static uint32_t g_ms = UI_ANIM_GLIDE_MS, g_temp_ms = UI_ANIM_GLIDE_SLOW_MS;
+static bool s_band_snap;
 
 /* what the layout should show this tick */
 typedef struct {
@@ -87,8 +92,9 @@ void scr_normal_create(lv_obj_t *p)
     /* header: plain text line, or a solid band */
     n.head = ui_text(p, 16, 28, UI_START, &font_bc600_22, UI_O, "");
     n.head_right = ui_text(p, 784, 28, UI_END, &font_bc600_22, UI_WH, "ESTIMA // SYSTEM");
-    n.band = ui_rect(p, 0, 0, 800, 36, UI_O);
-    n.band_txt = ui_text(p, 16, 27, UI_START, &font_bc600_26, UI_K, "");
+    n.band_win = ui_reveal(p, 0, 0, 800, 36, UI_REVEAL_WIPE, false);
+    n.band = ui_rect(n.band_win, 0, 0, 800, 36, UI_O);
+    n.band_txt = ui_text(n.band_win, 16, 27, UI_START, &font_bc600_26, UI_K, "");
 
     /* RPM strip: 35 segments of 200 r/min, red from 5800, scale underneath */
     n.rpmbar = ui_segbar(p, 16, 40, 768, 28, RPM_N, 4, UI_O, UI_R, RPM_RED_FROM);
@@ -163,7 +169,7 @@ void scr_normal_create(lv_obj_t *p)
     n.st_line = hline(p, 16, 783, 436, 1, UI_G);
     for (int q = 0; q < 5; q++) {
         n.st_sq[q] = ui_rect(p, 16 + q * 18, 452, 12, 12, UI_G);
-        ui_blink_add(n.st_sq[q], 1000, (uint16_t)((1000 - 200 * q) % 1000));     /* blink in turn */
+        ui_blink_add(n.st_sq[q], UI_BLINK_SLOW_MS, (uint16_t)((UI_BLINK_SLOW_MS - 200 * q) % UI_BLINK_SLOW_MS));     /* blink in turn */
     }
     n.st_txt = ui_text(p, 38, 464, UI_START, &font_bc600_20, UI_G, "");
     n.time = ui_text(p, 784, 464, UI_END, &font_bc600_20, UI_O, "");
@@ -180,8 +186,10 @@ static void aux_battery(vm_t *v, const car_data_t *car)
     v->aux_marks = 2; v->aux_mark[0] = WARN_LOWBATT_ON_V; v->aux_mark[1] = WARN_OVERVOLT_ON_V;
     strcpy(v->aux_lab[0], "10"); snprintf(v->aux_lab[1], 8, "%.1f", (double)WARN_LOWBATT_ON_V);
     snprintf(v->aux_lab[2], 8, "%.0f", (double)WARN_OVERVOLT_ON_V); strcpy(v->aux_lab[3], "16");
-    if (car->rpm < WARN_ENGINE_OFF_RPM) { strcpy(v->aux_sub1, "ENGINE OFF // ON BATTERY"); v->aux_sub1_col = UI_O; }
-    else                                { strcpy(v->aux_sub1, "CHARGING OK"); v->aux_sub1_col = UI_G; }
+    if (car->rpm < WARN_ENGINE_OFF_RPM)       { strcpy(v->aux_sub1, "ENGINE OFF // ON BATTERY"); v->aux_sub1_col = UI_O; }
+    else if (car->rpm <= WARN_ENGINE_RUN_RPM) { strcpy(v->aux_sub1, "ENGINE STARTING"); v->aux_sub1_col = UI_O; }
+    else if (car->batt_v < WARN_CHARGE_ON_V)  { strcpy(v->aux_sub1, "CHARGE LOW"); v->aux_sub1_col = UI_O; }
+    else                                      { strcpy(v->aux_sub1, "CHARGING OK"); v->aux_sub1_col = UI_G; }
     strcpy(v->aux_sub2, "K-LINE 9600 BAUD"); v->aux_sub2_col = UI_O;
 }
 
@@ -405,6 +413,22 @@ static void build(vm_t *v, const car_data_t *car, const warn_out_t *out)
 
 /* ------------------------------------------------------------------ draw it */
 
+void scr_normal_enter(bool sweep)
+{
+    s_band_snap = true;                 /* the whole layout is opening: the band is simply there */
+    if (sweep) {
+        /* after the self-check the gauges rise from zero to their first reading */
+        ui_glide_reset(&g_rpm, 0);
+        ui_glide_reset(&g_temp, A0);
+        ui_glide_reset(&g_aux, 0);
+        g_ms = g_temp_ms = UI_ANIM_SWEEP_MS;
+    } else {
+        ui_glide_clear(&g_rpm);
+        ui_glide_clear(&g_temp);
+        ui_glide_clear(&g_aux);
+    }
+}
+
 void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
 {
     static vm_t v;
@@ -415,18 +439,20 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
     const ui_col_t st_col = v.st_col;
 
     /* header or band */
-    ui_show(n.band, v.band != 0);
-    ui_show(n.band_txt, v.band != 0);
-    ui_show(n.head, v.band == 0);
-    ui_show(n.head_right, v.band == 0);
+    /* the band wipes in over the header text and wipes out again; each keeps its last words meanwhile */
+    ui_reveal_show(n.band_win, v.band != 0, s_band_snap ? 0 : v.band ? UI_ANIM_BAND_IN_MS : UI_ANIM_BAND_OUT_MS);
+    s_band_snap = false;
+    bool head_seen = v.band == 0 || ui_reveal_busy(n.band_win);
+    ui_show(n.head, head_seen);
+    ui_show(n.head_right, head_seen);
     if (v.band) { ui_rect_col(n.band, v.band == 2 ? UI_R : UI_O); ui_text_set(n.band_txt, v.head); }
     else        ui_text_set(n.head, v.head);
 
     /* RPM strip */
     bool rpm_ok = !(miss & CAR_F_RPM);
-    int lit = (!rpm_ok || stale) ? 0 : round_i((car->rpm < 0 ? 0 : car->rpm > RPM_MAX ? RPM_MAX : car->rpm) / 200.0f);
-    ui_segbar_set(n.rpmbar, lit);
-    ui_segbar_hide_lit_from(n.rpmbar, v.rpm_blink && !ui_blink_on(car->now_ms, 500, still) ? RPM_RED_FROM : -1);
+    float rpm_to = (!rpm_ok || stale) ? 0 : car->rpm < 0 ? 0 : car->rpm > RPM_MAX ? RPM_MAX : car->rpm;
+    ui_segbar_set(n.rpmbar, round_i(ui_glide(&g_rpm, rpm_to, g_ms) / 200.0f));
+    ui_segbar_hide_lit_from(n.rpmbar, v.rpm_blink && !ui_blink_on(car->now_ms, UI_BLINK_FAST_MS, still) ? RPM_RED_FROM : -1);
     ui_show(n.rpm_mark, v.rpm_mark > 0);
     if (v.rpm_mark > 0) lv_obj_set_x(n.rpm_mark, round_i(16.0f + 768.0f * v.rpm_mark / RPM_MAX) - 1);
     ui_path_dashed(n.div1, stale);
@@ -442,7 +468,7 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
         strcpy(v.c_sub2, "OTHER VALUES ARE LIVE"); v.c_sub2_col = UI_O;
     }
     ui_text_col(n.c_num, v.c_col);
-    ui_arc_set(n.c_val, A0, (c_ok && !stale) ? temp_angle(car->coolant_c) : A0);
+    ui_arc_set(n.c_val, A0, ui_glide(&g_temp, (c_ok && !stale) ? temp_angle(car->coolant_c) : A0, g_temp_ms));
     ui_text_set(n.c_sub1, v.c_sub1); ui_text_col(n.c_sub1, v.c_sub1_col);
     ui_text_set(n.c_sub2, v.c_sub2); ui_text_col(n.c_sub2, v.c_sub2_col);
 
@@ -475,7 +501,9 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
     ui_text_set(n.aux_unit, v.aux_unit);
     float span = v.aux_max - v.aux_min, frac = (v.aux_v - v.aux_min) / span;
     frac = frac < 0 ? 0 : frac > 1 ? 1 : frac;
-    ui_segbar_set(n.aux_bar, (v.aux_has && !stale) ? round_i(frac * AUX_N) : 0);
+    ui_segbar_set(n.aux_bar, round_i(ui_glide(&g_aux, (v.aux_has && !stale) ? frac * AUX_N : 0, g_ms)));
+    g_ms = UI_ANIM_GLIDE_MS;            /* only the first move after the self-check is the slow sweep */
+    g_temp_ms = UI_ANIM_GLIDE_SLOW_MS;
     for (int i = 0; i < 2; i++) {
         bool on = i < v.aux_marks;
         int mx = AUX_X + round_i(AUX_W * (v.aux_mark[i] - v.aux_min) / span);

@@ -13,7 +13,7 @@ if(NOT EXISTS ${LVGL_DIR}/lvgl.h)
 endif()
 
 # --- the warning state machine: plain C, no LVGL -------------------------------------------
-add_library(dash_logic STATIC firmware/logic/warn.c)
+add_library(dash_logic STATIC firmware/logic/warn.c firmware/logic/sound.c)
 target_include_directories(dash_logic PUBLIC firmware/logic)
 target_compile_options(dash_logic PRIVATE -Wall -Wextra)
 
@@ -42,9 +42,14 @@ target_include_directories(lvgl PUBLIC ${LVGL_DIR} ${CMAKE_SOURCE_DIR}/sim)
 target_compile_definitions(lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
 target_compile_options(lvgl PRIVATE -w)
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
-target_include_directories(lvgl PRIVATE ${SDL2_INCLUDE_DIRS} ${SDL2_INCLUDE_DIRS}/..)
+if(EMSCRIPTEN)
+  # browser build (./build-web.sh): Emscripten's own SDL2 port
+  target_compile_options(lvgl PUBLIC -sUSE_SDL=2)
+else()
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+  target_include_directories(lvgl PRIVATE ${SDL2_INCLUDE_DIRS} ${SDL2_INCLUDE_DIRS}/..)
+endif()
 
 # --- the UI: portable LVGL C plus the converted fonts ---------------------------------------
 file(GLOB UI_SOURCES firmware/ui/*.c)
@@ -57,7 +62,13 @@ set_source_files_properties(${UI_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wex
 add_executable(dash_export sim/export.c)
 target_link_libraries(dash_export dash_ui dash_simdata)
 
-# --- Mac simulator (LVGL's SDL driver) --------------------------------------------------------
-add_executable(dash_sim sim/main_sdl.c)
-target_link_libraries(dash_sim dash_ui dash_simdata PkgConfig::SDL2)
-target_include_directories(dash_sim PRIVATE ${SDL2_INCLUDE_DIRS}/..)
+# --- simulator (LVGL's SDL driver): a Mac window, or with Emscripten one JS file with the wasm inside
+add_executable(dash_sim sim/main_sdl.c sim/sim_sound.c)
+if(EMSCRIPTEN)
+  target_link_libraries(dash_sim dash_ui dash_simdata)
+  target_link_options(dash_sim PRIVATE -sUSE_SDL=2 -sSINGLE_FILE=1 -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web
+    -sEXPORTED_RUNTIME_METHODS=ccall,UTF8ToString)
+else()
+  target_link_libraries(dash_sim dash_ui dash_simdata PkgConfig::SDL2)
+  target_include_directories(dash_sim PRIVATE ${SDL2_INCLUDE_DIRS}/..)
+endif()

@@ -2,7 +2,10 @@
  * RGB565 framebuffer exactly as it will on the panel, and each frame is written as a PNG
  * (RGB565 expanded to 8-bit; PNG encoding by the lodepng copy that ships inside LVGL).
  *
- *   dash_export <out-dir>      one PNG per state, named by state, blinking parts shown
+ *   dash_export <out-dir>                    one PNG per state, named by state, blinking parts shown
+ *   dash_export --record <1-7> <out.mp4>     a scenario as a 30 fps video, straight from the
+ *                                            framebuffer: the clock is stepped 1/30 s per frame,
+ *                                            so the result is the same on every run (needs ffmpeg)
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,10 +61,48 @@ static void render(sim_t *sim, warn_state_t st)
     lv_refr_now(NULL);
 }
 
+/* Every frame goes to ffmpeg as raw RGB565, exactly as the panel would get it. No sound track. */
+static int record(sim_t *sim, scenario_t sc, const char *out)
+{
+    char cmd[1024];
+    snprintf(cmd, sizeof cmd,
+             "ffmpeg -hide_banner -loglevel error -y -f rawvideo -pixel_format rgb565le -video_size %dx%d "
+             "-framerate 30 -i - -an -vf scale=out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int "
+             "-c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 "
+             "-color_trc bt709 -movflags +faststart '%s'", W, H, out);
+    FILE *ff = popen(cmd, "w");
+    if (!ff) { perror("ffmpeg"); return 1; }
+
+    uint32_t frames = scenario_length_ms(sc) * 30u / 1000u;
+    warn_state_t last = WARN_STATE_COUNT;
+    sim_power_on(sim);
+    for (uint32_t f = 0; f < frames; f++) {
+        uint32_t t = (uint32_t)((uint64_t)f * 1000u / 30u), dt = t - s_ticks;
+        s_ticks = t;
+        scenario_apply(sc, t, sim);
+        sim_tick(sim, dt);
+        dash_ui_update(&sim->car, &sim->out);
+        lv_timer_handler();                     /* runs the animations and redraws what changed */
+        if (sim->out.top != last) {
+            last = sim->out.top;
+            fprintf(stderr, "frame %5u  %6.2f s  %s\n", (unsigned)f, t / 1000.0, warn_state_id(last));
+        }
+        if (fwrite(s_fb, sizeof s_fb, 1, ff) != 1) { perror("write to ffmpeg"); pclose(ff); return 1; }
+    }
+    int rc = pclose(ff);
+    fprintf(stderr, "%u frames, %.1f s at 30 fps -> %s%s\n", (unsigned)frames, frames / 30.0, out, rc ? " (ffmpeg FAILED)" : "");
+    return rc ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
     static sim_t sim;
+    bool rec = argc == 4 && strcmp(argv[1], "--record") == 0 && argv[2][0] >= '1' && argv[2][0] < '1' + SCN_COUNT;
+    if (argc > 1 && argv[1][0] == '-' && !rec) {
+        fprintf(stderr, "usage: dash_export <out-dir> | dash_export --record <1-%d> <out.mp4>\n", (int)SCN_COUNT);
+        return 2;
+    }
 
     lv_init();
     lv_tick_set_cb(tick_cb);
@@ -69,6 +110,11 @@ int main(int argc, char **argv)
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(disp, s_fb, NULL, sizeof s_fb, LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(disp, flush_cb);
+
+    if (rec) {
+        dash_ui_init(lv_screen_active());
+        return record(&sim, (scenario_t)(argv[2][0] - '1'), argv[3]);
+    }
 
     lv_mem_monitor_t m0, m1, m2;
     lv_mem_monitor(&m0);

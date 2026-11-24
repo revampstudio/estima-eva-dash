@@ -1,3 +1,4 @@
 # your own clips go here; audio files are not committed
 *
 !.gitignore
+!README.md

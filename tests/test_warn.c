@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "../sim/sim_data.h"
+#include "sound.h"
 
 static int s_checks, s_fails, s_tests;
 static const char *s_test = "";
@@ -478,6 +479,50 @@ static void test_sounds(void)
     CHECK(s.sound_once == 0 && s.out.sound_loop == WARN_NORMAL);
 }
 
+/* ------------------------------------------------------------------ 6b. sound slots */
+
+static int s_played[SOUND_SLOT_COUNT];
+static sound_slot_t s_looping = SOUND_NONE;
+void sound_play(sound_slot_t slot) { s_played[slot]++; }
+void sound_loop(sound_slot_t slot) { s_looping = slot; }
+
+static void slot_tick(sim_t *s, sound_ctx_t *snd, uint32_t ms)
+{
+    for (uint32_t t = 0; t < ms; t += 100) { sim_tick(s, 100); sound_update(snd, &s->out); }
+}
+
+static void test_sound_slots(void)
+{
+    static sim_t s;
+    sound_ctx_t snd;
+    TEST("sound slots: every rule's slot follows its sound column");
+    for (int st = 0; st < WARN_STATE_COUNT; st++) {
+        const warn_rule_info_t *r = warn_rule_info((warn_state_t)st);
+        sound_slot_t slot = sound_slot_for_state((warn_state_t)st);
+        if (!r || r->sound == WARN_SOUND_NONE) CHECK(slot == SOUND_NONE);
+        else CHECK(slot != SOUND_NONE && sound_slot_info(slot)->loop == (r->sound == WARN_SOUND_REPEAT));
+    }
+
+    TEST("sound slots: boot, confirm, caution, alarm loop, link lost and restored");
+    memset(s_played, 0, sizeof s_played);
+    sim_power_on(&s); sim_healthy(&s);
+    sound_init(&snd);
+    slot_tick(&s, &snd, 5000);
+    CHECK(s_played[SOUND_BOOT] == 1 && s_played[SOUND_CONFIRM] == 1);
+    s.car.coolant_c = 106; slot_tick(&s, &snd, 3000);
+    CHECK(s_played[SOUND_CAUTION] == 1 && s_looping == SOUND_NONE);
+    s.car.coolant_c = 112; slot_tick(&s, &snd, 3000);
+    CHECK(s_looping == SOUND_ALARM);
+    s.car.coolant_c = 95; slot_tick(&s, &snd, 1000);
+    CHECK(s_looping == SOUND_NONE && s_played[SOUND_CONFIRM] == 2 && s_played[SOUND_CAUTION] == 1);
+    s.link_alive = false; slot_tick(&s, &snd, 4000);
+    CHECK(s_played[SOUND_LINK_LOST] == 1);
+    s.link_alive = true; slot_tick(&s, &snd, 500);
+    CHECK(s_played[SOUND_LINK_RESTORED] == 1 && s_played[SOUND_CONFIRM] == 2);
+    s.car.speed_kmh = 108; slot_tick(&s, &snd, 500);
+    CHECK(s_looping == SOUND_SPEED_CHIME);
+}
+
 /* ------------------------------------------------------------------ 7. scenarios */
 
 static void test_scenarios(void)
@@ -525,6 +570,7 @@ int main(void)
     test_sensor_fault();
     test_boot();
     test_sounds();
+    test_sound_slots();
     test_scenarios();
     printf("%d tests, %d checks, %d failed\n", s_tests, s_checks, s_fails);
     return s_fails ? 1 : 0;

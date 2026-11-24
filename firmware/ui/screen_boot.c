@@ -18,6 +18,15 @@ static struct {
     lv_obj_t *row[N], *row_st[N], *pct, *prog, *hex[N], *cell_name[N], *cell_st[N], *count, *status, *time;
 } b;
 
+static ui_glide_t g_ok;             /* checks passed, gliding: drives the bar and the percentage */
+static uint32_t s_enter_tick;       /* when the screen appeared: rows and cells come up one by one */
+
+void scr_boot_enter(void)
+{
+    s_enter_tick = lv_tick_get();
+    ui_glide_reset(&g_ok, 0);
+}
+
 void scr_boot_create(lv_obj_t *p)
 {
     ui_text(p, 16, 28, UI_START, &font_bc600_22, UI_O, "STARTUP SEQUENCE // 起動");
@@ -30,7 +39,7 @@ void scr_boot_create(lv_obj_t *p)
     for (int i = 0; i < N; i++) {
         b.row[i] = ui_text(p, 16, 182 + 28 * i, UI_START, &font_bc600_20, UI_O, s_row[i]);
         b.row_st[i] = ui_text(p, 400, 182 + 28 * i, UI_END, &font_bc600_20, UI_O, "- -");
-        ui_blink_add(b.row_st[i], 1000, 0);
+        ui_blink_add(b.row_st[i], UI_BLINK_SLOW_MS, 0);
     }
 
     ui_text(p, 16, 388, UI_START, &font_bc600_20, UI_O, "ACTIVATION // 起動中");
@@ -44,15 +53,15 @@ void scr_boot_create(lv_obj_t *p)
         b.hex[i] = ui_hex(p, hx, (float)y, r, 1, UI_O);
         b.cell_name[i] = ui_text(p, x, y + 2, UI_MIDDLE, &font_bc600_22, UI_O, s_cell[i].name);
         b.cell_st[i] = ui_text(p, x, y + 24, UI_MIDDLE, &font_bc600_16, UI_O, "- -");
-        ui_blink_add(b.hex[i], 1000, 0);
-        ui_blink_add(b.cell_name[i], 1000, 0);
-        ui_blink_add(b.cell_st[i], 1000, 0);
+        ui_blink_add(b.hex[i], UI_BLINK_SLOW_MS, 0);
+        ui_blink_add(b.cell_name[i], UI_BLINK_SLOW_MS, 0);
+        ui_blink_add(b.cell_st[i], UI_BLINK_SLOW_MS, 0);
     }
     b.count = ui_text(p, 612, 416, UI_MIDDLE, &font_bc600_18, UI_O, "");
 
     ui_rect(p, 16, 436, 768, 1, UI_O);
     lv_obj_t *sq = ui_rect(p, 16, 452, 12, 12, UI_O);
-    ui_blink_add(sq, 1000, 0);
+    ui_blink_add(sq, UI_BLINK_SLOW_MS, 0);
     b.status = ui_text(p, 38, 464, UI_START, &font_bc600_20, UI_O, "");
     b.time = ui_text(p, 784, 464, UI_END, &font_bc600_20, UI_O, "");
 }
@@ -60,7 +69,7 @@ void scr_boot_create(lv_obj_t *p)
 /* 0 = passed, 1 = being checked now, 2 = not reached yet */
 static int check_state(int check, int ok) { return check < ok ? 0 : check == ok ? 1 : 2; }
 
-void scr_boot_update(const car_data_t *car, const warn_out_t *out)
+void scr_boot_update(const car_data_t *car, const warn_out_t *out, bool still)
 {
     static const char *const word[3] = { "OK", "WAIT", "- -" };
     static const ui_col_t col[3] = { UI_G, UI_WH, UI_O };
@@ -89,9 +98,20 @@ void scr_boot_update(const car_data_t *car, const warn_out_t *out)
         ui_blink_hold(b.cell_st[i], hold);
     }
 
-    int pct = (100 * ok + N / 2) / N;
-    ui_text_fmt(b.pct, "%d %%", pct);
-    ui_segbar_set(b.prog, (24 * ok + N / 2) / N);
+    /* build-up: row i and cell i appear UI_ANIM_BOOT_STEP_MS after the ones before */
+    int built = still ? N : (int)(lv_tick_elaps(s_enter_tick) / UI_ANIM_BOOT_STEP_MS) + 1;
+    for (int i = 0; i < N; i++) {
+        bool on = i < built;
+        ui_show(b.row[i], on);
+        ui_show(b.row_st[i], on);
+        ui_show(b.hex[i], on);
+        ui_show(b.cell_name[i], on);
+        ui_show(b.cell_st[i], on);
+    }
+
+    float okf = ui_glide(&g_ok, (float)ok, UI_ANIM_BOOT_BAR_MS);
+    ui_text_fmt(b.pct, "%d %%", round_i(100.0f * okf / N));
+    ui_segbar_set(b.prog, round_i(24.0f * okf / N));
     ui_text_fmt(b.count, "SUBSYSTEM CHECK // %d OF %d", ok, N);
     ui_text_set(b.status, ok >= N ? "STATUS: SELF-CHECK COMPLETE // 起動" : "STATUS: WAITING FOR ECU DATA // 接続中");
     fmt_uptime(t, sizeof t, car->now_ms);

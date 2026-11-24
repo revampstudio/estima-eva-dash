@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Estima dash simulator</title>
+<!-- Built by ./build-web.sh from sim/web/shell.html. Self-contained: the simulator (C compiled to
+     WebAssembly, fonts included) is embedded below; this page loads nothing from the network. -->
+<style>
+  html, body { margin: 0; background: #000; color: #ccc; font: 14px/1.4 system-ui, sans-serif; }
+  #stage { overflow-x: auto; }
+  canvas { display: block; margin: 0 auto; background: #000; image-rendering: pixelated; image-rendering: crisp-edges;
+           image-rendering: pixelated; outline: none; }
+  #panel { max-width: 800px; margin: 0 auto; padding: 8px; box-sizing: border-box; }
+  #status { margin: 0 0 8px; white-space: pre-wrap; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; color: #ddd; }
+  #status b { color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 8px; }
+  h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: #888; margin: 14px 0 6px; }
+  button, select { font: inherit; color: #eee; background: #222; border: 1px solid #555; border-radius: 6px;
+                   padding: 8px 12px; min-height: 40px; touch-action: manipulation; }
+  button:active { background: #444; }
+  button.on { border-color: #f90; color: #f90; }
+  select { flex: 1 1 200px; }
+  .val { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; margin: 0 0 8px; }
+  .val div { display: flex; gap: 6px; align-items: center; }
+  .val span { flex: 1; }
+  .val button { min-width: 48px; }
+  #sound { font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; color: #ddd; margin: 0 0 10px; min-height: 1.5em; }
+  #sound span { padding: 1px 6px; border-radius: 4px; }
+  #sound .hit { background: #f80; color: #000; }
+  #sound .rep { background: #f20; color: #fff; }
+  #slots { font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; color: #888; margin: 0 0 8px; }
+  #slots b { color: #3cff6e; font-weight: normal; }
+  #log { font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #888; white-space: pre-wrap; min-height: 6em; margin: 0; }
+  label { display: inline-flex; gap: 6px; align-items: center; }
+  kbd { color: #777; font: 11px ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="canvas" width="800" height="480" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas></div>
+<div id="panel">
+  <pre id="status">Starting the simulator...</pre>
+  <div id="sound">Sound  <span id="snd-once">-</span>  <span id="snd-loop"></span></div>
+
+  <div class="row">
+    <button data-key="left">&#9664; Prev</button>
+    <select id="states" aria-label="Jump to state"></select>
+    <button data-key="right">Next &#9654;</button>
+  </div>
+
+  <h2>Scenarios (they loop)</h2>
+  <div class="row" id="scenarios"></div>
+
+  <h2>Raw values (switch to manual mode)</h2>
+  <div class="row">
+    <button data-key="0">Manual (healthy) <kbd>0</kbd></button>
+    <label><input type="checkbox" id="x10"> 10x step <kbd>Shift</kbd></label>
+  </div>
+  <div class="val" id="values"></div>
+  <div class="row" id="toggles"></div>
+
+  <h2>Simulator</h2>
+  <div class="row">
+    <button data-key=" ">Pause <kbd>Space</kbd></button>
+    <button data-key="-">Time slower <kbd>-</kbd></button>
+    <button data-key="=">Time faster <kbd>+</kbd></button>
+    <button data-key="b">Reboot <kbd>B</kbd></button>
+    <button data-key="h">Key list <kbd>H</kbd></button>
+    <span style="flex:1"></span>
+    <button data-scale="1">1x</button>
+    <button data-scale="2">2x</button>
+    <button data-scale="fit">Fit</button>
+  </div>
+
+  <h2>Sounds (empty slots: load your own files)</h2>
+  <div class="row">
+    <label><input type="file" id="sndfiles" multiple accept="audio/*,.wav,.mp3,.ogg"> files named by slot, e.g. caution.wav</label>
+  </div>
+  <div id="slots"></div>
+
+  <h2>Log: sounds and screen changes</h2>
+  <pre id="log"></pre>
+</div>
+
+<script>
+'use strict';
+var $ = function (id) { return document.getElementById(id); };
+var q = new URLSearchParams(location.search);
+var ready = false, logLines = [];
+
+function showError(msg) { $('status').textContent = 'ERROR: ' + msg; }
+window.addEventListener('error', function (e) { showError(e.message); });
+
+// URL parameters: ?state=COOLANT_ALARM  ?scenario=3  ?still=1 (nothing blinks)  ?scale=1|2|fit
+var args = [];
+if (q.get('scenario')) args.push(q.get('scenario'));
+if (q.get('state')) args.push('--state', q.get('state').toUpperCase());
+if (q.get('still') === '1') args.push('--still');
+
+var Module = {
+  canvas: $('canvas'),
+  arguments: args,
+  print: function (t) {
+    logLines.push(t); if (logLines.length > 8) logLines.shift();
+    $('log').textContent = logLines.join('\n');
+  },
+  printErr: function (t) { console.warn(t); },
+  onAbort: function (what) { showError('simulator stopped: ' + what); },
+  onSound: function (name, mode) { soundEvent(name, mode); },
+  onRuntimeInitialized: function () { ready = true; buildControls(); setInterval(refresh, 150); }
+};
+
+// ---- controls: every button sends the same key the keyboard would (sim_key -> handle_key in C)
+var KEYCODE = { left: 0x40000050, right: 0x4000004F };
+function sendKey(name, shift) {
+  if (!ready) return;
+  var code = KEYCODE[name] || name.charCodeAt(0);
+  Module.ccall('sim_key', null, ['number', 'number'], [code, shift ? 1 : 0]);
+}
+function button(label, key, hint) {
+  var b = document.createElement('button');
+  b.dataset.key = key;
+  b.innerHTML = label + (hint ? ' <kbd>' + hint + '</kbd>' : '');
+  return b;
+}
+var VALUES = [['RPM', 'q', 'a', '100'], ['Speed', 'w', 's', '5 km/h'], ['Coolant', 'e', 'd', '1 °C'],
+              ['Battery', 'r', 'f', '0.1 V'], ['Intake air', 't', 'g', '5 °C'], ['Fuel trim', 'y', 'u', '2 %']];
+var TOGGLES = [['Engine off / on', 'i'], ['OBD link on / off', 'l'], ['Coolant sensor on / off', 'x'],
+               ['Throttle sensor on / off', 'z'], ['O2 stuck / switching', 'o'], ['Stored codes 0 / 1 / 2', 'c'],
+               ['Pending code on / off', 'p'], ['Misfire code on / off', 'm']];
+
+function buildControls() {
+  var sel = $('states'), n = Module.ccall('sim_state_count', 'number', [], []);
+  for (var i = 0; i < n; i++) {
+    var o = document.createElement('option');
+    o.value = i; o.textContent = (i + 1) + '. ' + Module.ccall('sim_state_id', 'string', ['number'], [i]);
+    sel.appendChild(o);
+  }
+  sel.addEventListener('change', function () {
+    Module.ccall('sim_goto_state', null, ['number'], [+sel.value]); sel.blur();
+  });
+  var sc = Module.ccall('sim_scenario_count', 'number', [], []);
+  for (i = 0; i < sc; i++) {
+    var name = Module.ccall('sim_scenario_name', 'string', ['number'], [i]);
+    var sb = button(name === 'demo drive' ? '&#9654; Demo drive' : name, String(i + 1), String(i + 1));
+    if (name === 'demo drive') { sb.classList.add('on'); $('scenarios').insertBefore(sb, $('scenarios').firstChild); }
+    else $('scenarios').appendChild(sb);
+  }
+  var ns = Module.ccall('sim_sound_count', 'number', [], []);
+  for (i = 0; i < ns; i++) SLOTS.push(Module.ccall('sim_sound_name', 'string', ['number'], [i]));
+  showSlots();
+  VALUES.forEach(function (v) {
+    var d = document.createElement('div'), s = document.createElement('span');
+    s.textContent = v[0] + ' (' + v[3] + ')';
+    d.appendChild(s);
+    d.appendChild(button('−', v[2], v[2].toUpperCase()));
+    d.appendChild(button('+', v[1], v[1].toUpperCase()));
+    $('values').appendChild(d);
+  });
+  TOGGLES.forEach(function (t) { $('toggles').appendChild(button(t[0], t[1], t[1].toUpperCase())); });
+}
+document.addEventListener('click', function (e) {
+  var b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.key !== undefined) sendKey(b.dataset.key, $('x10').checked);
+  if (b.dataset.scale) setScale(b.dataset.scale);
+  b.blur();                       // so Space and Enter go to the simulator, not back to the button
+});
+
+// ---- sounds: the C side says which slot fires (same decision as on the device). The page shows the
+// slot name, and plays a file if one was picked for it. Files stay in the browser: nothing is uploaded.
+var SLOTS = [], clips = {}, looping = null, onceTimer = 0;
+function soundEvent(name, mode) {          // mode 0 = once, 1 = repeat start, 2 = repeat stop
+  if (mode === 0) {
+    var e = $('snd-once');
+    e.textContent = name + ' (once)' + (clips[name] ? '' : ' - no file');
+    e.className = 'hit';
+    clearTimeout(onceTimer);
+    onceTimer = setTimeout(function () { e.className = ''; }, 1500);
+    playClip(name, false);
+  } else {
+    if (looping && clips[looping]) clips[looping].pause();
+    looping = mode === 1 ? name : null;
+    $('snd-loop').textContent = looping ? looping + ' (repeating)' + (clips[name] ? '' : ' - no file') : '';
+    $('snd-loop').className = looping ? 'rep' : '';
+    if (looping) playClip(name, true);
+  }
+}
+function playClip(name, loop) {
+  var a = clips[name];
+  if (!a) return;
+  a.loop = loop;
+  a.currentTime = 0;
+  var p = a.play();
+  if (p && p.catch) p.catch(function (err) { console.warn('sound ' + name + ': ' + err.message); });
+}
+function showSlots() {
+  $('slots').innerHTML = 'Slots: ' + SLOTS.map(function (s) { return clips[s] ? '<b>' + s + ' (loaded)</b>' : s; }).join(', ');
+}
+$('sndfiles').addEventListener('change', function (e) {
+  Array.prototype.forEach.call(e.target.files, function (f) {
+    var slot = f.name.replace(/\.[^.]*$/, '').toLowerCase();
+    if (SLOTS.indexOf(slot) < 0) return;
+    if (clips[slot]) { clips[slot].pause(); URL.revokeObjectURL(clips[slot].src); }
+    clips[slot] = new Audio(URL.createObjectURL(f));
+  });
+  showSlots();
+});
+
+// ---- status text: asked from the C side, nothing is decided here
+var lastIndex = -1;
+function refresh() {
+  var st = {};
+  Module.ccall('sim_status', 'string', [], []).split('\n').forEach(function (l) {
+    var t = l.indexOf('\t'); if (t > 0) st[l.slice(0, t)] = l.slice(t + 1);
+  });
+  var e = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
+  $('status').innerHTML = 'State   <b>' + e(st.state) + '</b>   (' + (+st.index + 1) + ' of ' + $('states').length + ')\n' +
+    'Level   <b>' + e(st.level) + '</b>\n' +
+    'Rule    ' + e(st.rule) + '\n' +
+    'Active  ' + e(st.active) + '\n' +
+    'Mode    ' + e(st.mode) + '\n' +
+    'Values  ' + e(st.values) + '; codes ' + e(st.codes);
+  if (+st.index !== lastIndex && document.activeElement !== $('states')) { lastIndex = +st.index; $('states').value = st.index; }
+}
+
+// ---- canvas size: 1x is exactly one canvas pixel per CSS pixel
+var scale;
+function setScale(s) {
+  scale = s;
+  var k = s === 'fit' ? Math.min(document.documentElement.clientWidth / 800, 2) : +s;
+  var c = $('canvas');
+  c.style.setProperty('width', Math.round(800 * k) + 'px', 'important');
+  c.style.setProperty('height', Math.round(480 * k) + 'px', 'important');
+  document.querySelectorAll('[data-scale]').forEach(function (b) { b.classList.toggle('on', b.dataset.scale === s); });
+}
+setScale(q.get('scale') || (document.documentElement.clientWidth >= 800 ? '1' : 'fit'));
+window.addEventListener('resize', function () { if (scale === 'fit') setScale('fit'); });
+</script>
+<script>
+/*DASH_SIM_JS*/
+</script>
+</body>
+</html>

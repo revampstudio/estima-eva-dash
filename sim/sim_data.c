@@ -222,8 +222,8 @@ void sim_gallery(sim_t *s, warn_state_t st)
 
 static const char *const s_scn_name[SCN_COUNT] = {
     "cold start", "normal drive", "overheat climb and recovery", "alternator failure",
-    "link loss and reconnect", "several faults at once" };
-static const uint32_t s_scn_len[SCN_COUNT] = { 70000, 60000, 100000, 80000, 45000, 100000 };
+    "link loss and reconnect", "several faults at once", "demo drive" };
+static const uint32_t s_scn_len[SCN_COUNT] = { 70000, 60000, 100000, 80000, 45000, 100000, 84000 };
 
 #define END WARN_STATE_COUNT
 static const warn_state_t s_exp_cold[]  = { WARN_BOOT, WARN_NORMAL, WARN_ENGINE_COLD, WARN_NORMAL, END };
@@ -235,8 +235,11 @@ static const warn_state_t s_exp_link[]  = { WARN_BOOT, WARN_NORMAL, WARN_LINK_LO
 static const warn_state_t s_exp_multi[] = { WARN_BOOT, WARN_NORMAL, WARN_MISFIRE, WARN_CHECK_ENGINE, WARN_OVER_VOLTAGE,
                                             WARN_LINK_LOST, WARN_OVER_VOLTAGE, WARN_CHECK_ENGINE, WARN_SENSOR_FAULT,
                                             WARN_NORMAL, END };
+static const warn_state_t s_exp_demo[]  = { WARN_BOOT, WARN_NORMAL, WARN_ENGINE_COLD, WARN_NORMAL, WARN_SPEED_LIMIT,
+                                            WARN_NORMAL, WARN_COOLANT_CAUTION, WARN_COOLANT_ALARM, WARN_COOLANT_CAUTION,
+                                            WARN_NORMAL, WARN_CHARGING_FAULT, WARN_NORMAL, WARN_LINK_LOST, WARN_NORMAL, END };
 static const warn_state_t *const s_scn_exp[SCN_COUNT] = {
-    s_exp_cold, s_exp_drive, s_exp_heat, s_exp_alt, s_exp_link, s_exp_multi };
+    s_exp_cold, s_exp_drive, s_exp_heat, s_exp_alt, s_exp_link, s_exp_multi, s_exp_demo };
 
 const char *scenario_name(scenario_t sc) { return s_scn_name[sc]; }
 uint32_t scenario_length_ms(scenario_t sc) { return s_scn_len[sc]; }
@@ -258,9 +261,166 @@ static void drive(car_data_t *c, float t)
     c->throttle_pct = 16.0f + 6.0f * (1.0f + sinf(t / 3.1f));
 }
 
+/* ------------------------------------------------------------------ demo drive
+ * One 84 s drive that passes through the main screens, fed the way a real adapter feeds it.
+ *
+ * The "car" is a made-up continuous model (speed profile, 4-speed automatic, coolant, battery).
+ * The dashboard never sees it directly: an ELM327 on Toyota K-line answers one request at a time,
+ * about 8 a second in total, so each value is sampled in its own poll slot, with the resolution
+ * the ECU reports it in and a little measurement noise, and is then held until its next turn:
+ *   rpm 3 times a second, speed 2, coolant 1, battery 1, the rest share 1 slot a second.
+ * Compressed for the video: a real engine takes minutes, not 15 s, to warm up. */
+
+#define DEMO_POLL_MS      125u      /* one reply every 125 ms = 8 readings a second in total */
+#define DEMO_CRANK_S      5.6f
+#define DEMO_FIRE_S       6.6f
+#define DEMO_CLIMB0_S     37.0f     /* long hill: held in 3rd gear */
+#define DEMO_CLIMB1_S     50.0f
+#define DEMO_ALT_FAIL_S   60.0f
+#define DEMO_ALT_BACK_S   69.0f
+#define DEMO_LINK_DROP_S  72.5f
+#define DEMO_LINK_BACK_S  79.5f
+
+typedef struct { float t, v; } dkey_t;
+
+/* value at time t from key frames; eased = smooth start and stop of each leg (speed), else straight lines */
+static float keyed(const dkey_t *k, int n, float t, bool eased)
+{
+    if (t <= k[0].t) return k[0].v;
+    for (int i = 1; i < n; i++) {
+        if (t < k[i].t) {
+            float u = (t - k[i - 1].t) / (k[i].t - k[i - 1].t);
+            if (eased) u = u * u * (3.0f - 2.0f * u);
+            return k[i - 1].v + (k[i].v - k[i - 1].v) * u;
+        }
+    }
+    return k[n - 1].v;
+}
+#define KEYED(k, t, eased) keyed(k, (int)(sizeof(k) / sizeof(k[0])), t, eased)
+
+static float demo_speed(float t)
+{
+    static const dkey_t k[] = {
+        { 8, 0 }, { 14, 50 }, { 17, 50 }, { 20, 0 }, { 21.5f, 0 },      /* pull away, cruise, stop at a junction */
+        { 32, 110 }, { 34, 109 }, { 37, 95 }, { 40, 82 }, { 49, 80 },   /* on to the motorway, then the hill      */
+        { 52, 45 }, { 58, 48 }, { 62, 60 }, { 78, 58 }, { 84, 52 } };   /* ease off, carry on                     */
+    float v = KEYED(k, t, true);
+    if (v > 20) v += 0.7f * sinf(t * 0.9f);                             /* nobody holds a speed exactly */
+    return v;
+}
+
+static float demo_coolant(float t)
+{
+    static const dkey_t k[] = {
+        { DEMO_FIRE_S, 24 }, { 16.5f, 62.5f }, { 24, 88 }, { 30, 91 }, { 37, 92 },
+        { 42, 105.4f }, { 46.5f, 110.4f }, { 49, 113 }, { 50.5f, 113 }, { 54, 106.4f }, { 58, 101.4f },
+        { 62, 96 }, { 70, 92 }, { 84, 91 } };
+    return KEYED(k, t, false);
+}
+
+static float demo_rpm_raw(float t)
+{
+    static const float ratio[4] = { 100, 52, 36, 24 };                  /* r/min per km/h in each gear */
+    if (t < DEMO_CRANK_S) return 0;
+    if (t < DEMO_FIRE_S)  return 210.0f + 25.0f * sinf(t * 40.0f);      /* starter motor */
+    float v = demo_speed(t);
+    float accel = demo_speed(t + 0.5f) - demo_speed(t - 0.5f);         /* km/h per second */
+    bool climb = t >= DEMO_CLIMB0_S && t < DEMO_CLIMB1_S;
+    int gear = climb ? 2 : v < 22 ? 0 : v < 45 ? 1 : v < 68 ? 2 : 3;
+    float slip = accel * 45.0f;                                        /* torque converter under load */
+    slip = slip < 0 ? 0 : slip > 350 ? 350 : slip;
+    if (climb) slip = 300;
+    float cold = (60.0f - demo_coolant(t)) / 40.0f;
+    cold = cold < 0 ? 0 : cold > 1 ? 1 : cold;
+    float idle = 750.0f + 500.0f * cold + 400.0f * expf(-(t - DEMO_FIRE_S) / 0.6f) + 12.0f * sinf(t * 2.1f);
+    float r = v * ratio[gear] + slip;
+    return r > idle ? r : idle;
+}
+
+/* engine speed cannot jump: average the last quarter second (softens the gear changes) */
+static float demo_rpm(float t)
+{
+    return (demo_rpm_raw(t) + demo_rpm_raw(t - 0.08f) + demo_rpm_raw(t - 0.16f) + demo_rpm_raw(t - 0.24f)) / 4.0f;
+}
+
+static float demo_batt(float t)
+{
+    static const dkey_t run[] = {
+        { DEMO_FIRE_S, 12.9f }, { DEMO_FIRE_S + 0.8f, 14.35f }, { 12, 14.3f }, { 18, 14.1f },
+        { DEMO_ALT_FAIL_S, 14.1f }, { DEMO_ALT_FAIL_S + 1.2f, 12.5f }, { DEMO_ALT_BACK_S, 12.3f },
+        { DEMO_ALT_BACK_S + 0.8f, 14.0f }, { DEMO_ALT_BACK_S + 4, 14.1f } };
+    if (t < DEMO_CRANK_S) return 12.4f;
+    if (t < DEMO_FIRE_S)  return 10.4f - 0.5f * expf(-(t - DEMO_CRANK_S) / 0.15f);    /* dip while cranking */
+    return KEYED(run, t, false);
+}
+
+/* repeatable noise in -1..1 for poll slot k */
+static float demo_noise(uint32_t k)
+{
+    k = (k ^ 61u) ^ (k >> 16); k *= 9u; k ^= k >> 4; k *= 0x27d4eb2du; k ^= k >> 15;
+    return (float)(k & 0xFFFFu) / 32767.5f - 1.0f;
+}
+
+static float quant(float v, float step) { return floorf(v / step + 0.5f) * step; }
+
+static void demo_apply(uint32_t t_ms, sim_t *s)
+{
+    /* which value each of the 8 poll slots in a second asks for; the last one takes turns */
+    static const uint16_t slot_field[8] = { CAR_F_RPM, CAR_F_SPEED, CAR_F_BATT, CAR_F_RPM,
+                                            CAR_F_COOLANT, CAR_F_SPEED, CAR_F_RPM, 0 };
+    static const uint16_t rest[4] = { CAR_F_THROTTLE, CAR_F_IAT, CAR_F_STFT, CAR_F_LTFT };
+    car_data_t *c = &s->car;
+    float now = t_ms / 1000.0f;
+
+    c->supported = CAR_F_ALL;
+    c->link_stage = now < 0.8f ? CAR_LINK_DOWN : now < 2.0f ? CAR_LINK_ADAPTER : now < 2.6f ? CAR_LINK_BUS : CAR_LINK_ECU;
+    s->o2_switching = true;
+    if (t_ms == 0) { s->poll_next = 0; c->valid = 0; }
+    if (now >= 4.2f) c->valid |= CAR_F_O2;
+
+    bool silent = now >= DEMO_LINK_DROP_S && now < DEMO_LINK_BACK_S;
+    s->link_alive = now >= 0.8f && !silent;
+    c->reconnect_try = silent ? (uint8_t)(1 + (now - DEMO_LINK_DROP_S) / 2.5f) : 0;
+
+    for (; s->poll_next * DEMO_POLL_MS <= t_ms; s->poll_next++) {
+        uint32_t k = s->poll_next;
+        float t = k * DEMO_POLL_MS / 1000.0f;
+        if (t >= DEMO_LINK_DROP_S && t < DEMO_LINK_BACK_S) continue;         /* no reply */
+        uint16_t f = slot_field[k % 8u];
+        if (!f) f = rest[(k / 8u) % 4u];
+        float z = demo_noise(k);
+        /* the first reading of each value arrives in the order the boot screen checks them */
+        float from = f == CAR_F_COOLANT ? 3.0f : f == CAR_F_RPM ? 3.4f : f == CAR_F_SPEED ? 3.8f : 4.2f;
+        if (t < from) continue;
+        float accel = demo_speed(t + 0.5f) - demo_speed(t - 0.5f);
+        switch (f) {
+            case CAR_F_RPM: {                                               /* PID 0C: 0.25 r/min steps */
+                float r = demo_rpm(t);
+                c->rpm = r < 1 ? 0 : quant(r + 14.0f * z, 0.25f);
+                break;
+            }
+            case CAR_F_SPEED:   c->speed_kmh = quant(demo_speed(t) + 0.3f * z, 1.0f); break;    /* PID 0D: whole km/h */
+            case CAR_F_COOLANT: c->coolant_c = quant(demo_coolant(t) + 0.3f * z, 1.0f); break;  /* PID 05: whole deg C */
+            case CAR_F_BATT:    c->batt_v = quant(demo_batt(t) + 0.04f * z, 0.1f); break;       /* ATRV: 0.1 V */
+            case CAR_F_IAT:     c->iat_c = quant(16.0f + 16.0f * (t > 60 ? 1.0f : t / 60.0f) + 0.4f * z, 1.0f); break;
+            case CAR_F_THROTTLE: {
+                float th = t < DEMO_FIRE_S ? 13.0f : 14.0f + (accel > 0 ? accel * 5.0f : 0) +
+                           (t >= DEMO_CLIMB0_S && t < DEMO_CLIMB1_S ? 45.0f : 0);
+                c->throttle_pct = quant((th > 85 ? 85 : th) + 0.5f * z, 100.0f / 255.0f);
+                break;
+            }
+            case CAR_F_STFT:    c->stft_pct = quant(1.5f + 3.0f * z, 100.0f / 128.0f); break;
+            case CAR_F_LTFT:    c->ltft_pct = quant(3.1f, 100.0f / 128.0f); break;
+            default: break;
+        }
+        c->valid |= f;
+    }
+}
+
 void scenario_apply(scenario_t sc, uint32_t t_ms, sim_t *s)
 {
     car_data_t *c = &s->car;
+    if (sc == SCN_DEMO) { demo_apply(t_ms, s); return; }
     const car_data_t held = *c;
     float t = t_ms / 1000.0f;
 

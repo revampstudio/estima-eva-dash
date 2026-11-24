@@ -2,20 +2,51 @@
 
 NERV-style engine dashboard for a 2002 Toyota Estima (ACR30W).
 
-Status: the UI is written in LVGL and runs in a Mac simulator. No hardware bought yet; nothing has run on a real board or a real car.
+Status: the UI is written in LVGL and runs in a Mac simulator and in a web browser (`ui/simulator-web.html`, one file, nothing to install). No hardware bought yet; nothing has run on a real board or a real car.
 
 ## Try it
 
 ```
 git submodule update --init --depth 1      # LVGL v9.6.0, pinned
 ./run-sim.sh                               # builds and opens the 800x480 simulator
+./run-sim.sh 7                             # the same, starting the demo drive
 ./run-sim.sh --export                      # rewrites ui/lvgl-screens/*.png, no window
+./run-sim.sh --record demo                 # records the demo drive to ui/demo-drive.mp4, no window (needs ffmpeg)
+./build-web.sh                             # rebuilds ui/simulator-web.html (needs Emscripten)
 ./run-tests.sh                             # unit tests of the warning state machine
 ```
 
 Needs cmake, a C compiler and SDL2 (`brew install cmake sdl2 pkg-config`; Homebrew's `sdl2-compat` also works). The tests need only cmake and the compiler.
 
 To look through every screen without building anything, open `ui/parity.html`: the HTML design on the left, the LVGL render on the right, for every state.
+
+### In a browser: `ui/simulator-web.html`
+
+Open the file. That is all: it is one self-contained HTML file (the simulator compiled to WebAssembly, the fonts and the page script are all inside it), it works straight from disk with no server, and it loads nothing from the network. Copy it to a phone or another computer and open it there.
+
+- The canvas is the real 800x480 LVGL screen at one canvas pixel per CSS pixel (1x), with 2x and fit-to-width buttons. It is the same C code as the Mac simulator and the device: `sim/main_sdl.c` and everything under `firmware/`, compiled by Emscripten with its SDL2 port.
+- Under the canvas: the current state, its level and the rule that put it there; Prev / Next and a list of all 22 states; the scenarios, with the demo drive first; manual mode with + / - for every raw value; and the sound slots.
+- Every button sends the same key the keyboard would, into the same key handler. The keys in the table below work too.
+- URL parameters: `?state=COOLANT_ALARM` starts on that state, `?scenario=7` starts a scenario, `?still=1` shows every blinking part and stops the animations (for screenshots), `?scale=1`, `2` or `fit`.
+
+To rebuild it: `brew install emscripten`, then `./build-web.sh`. The page shell is `sim/web/shell.html`. `tools/check_web.py` opens the built file in headless Chrome for every state and compares the canvas with `ui/lvgl-screens/`: as RGB565, the panel's format, all 22 are identical pixel for pixel. The 8-bit values differ by at most 1, because the browser's graphics card widens 5 and 6 bits to 8 by rounding and the PNG exporter does it by repeating bits.
+
+### Demo drive and the video
+
+Scenario 7 is one 84 s drive through the main screens: self-check, cold engine, normal driving, speed chime, coolant caution, coolant alarm, recovery, charging fault, link lost, reconnect. The data is fed the way a WiFi ELM327 on K-line would feed it: one reply every 125 ms, so RPM arrives 3 times a second, speed twice, coolant and battery once, each in the steps the ECU reports (whole km/h, whole degrees, 0.1 V) with a little noise. The car behind it is made up (`sim/sim_data.c`), and it warms up in 15 s where a real engine takes minutes.
+
+`ui/demo-drive.mp4` is that drive recorded from the LVGL framebuffer, not from a screen: `./run-sim.sh --record demo` steps the clock 1/30 s per frame, so the video is 30 frames a second and the same on every run. It has no sound.
+
+What moves, and how (all times in `firmware/ui/anim_config.h`; the code is in the portable UI layer, so the device gets it too):
+
+- Gauges glide from one reading to the next (LVGL `lv_anim`, ease-out, 260 ms; the coolant arc 450 ms). Numerals show the true reading and change only when a new one arrives. Digits are fixed-width, so a changing number does not shift.
+- The caution / alarm band wipes in over the header from the left and wipes out the same way (220 / 180 ms).
+- A change of layout (self-check to driving, driving to a full-screen alert and back) opens the new screen from the centre line outward, edged with a line in its colour (280 ms, 200 ms for the alarm).
+- The self-check screen builds up row by row, then ticks its checks off from real data. After it the gauges rise from zero.
+- Blinking is on / off only: 1 Hz, and 2 Hz for the EMERGENCY heading and the over-rev segments. A new screen always arrives lit.
+- No fades or transparency: the panel is RGB565 and large translucent areas would band and cost a full-screen blend.
+
+Frame rate, honestly: the video shows 30 frames a second. Nothing has run on a board. The 5-inch 800x480 ESP32-S3 boards usually refresh their panel 30 to 35 times a second, so 30 is the best case, not a given. Per frame the gauge glides redraw the RPM strip (768x28), the coolant arc's box (about 210x210) or a bar, 6 to 12 % of the screen; the band wipe 7.5 %. Those should hold 25 to 30 frames a second. A layout change redraws up to the whole screen per frame, which an ESP32-S3 with its framebuffer in PSRAM typically manages 10 to 20 times a second, so the 280 ms opening would show 3 to 6 steps instead of 8. These are estimates from published LVGL figures for such boards, not measurements. If the board is slower, simplify in this order: the layout opening (set `UI_ANIM_SCREEN_MS` to 0 for a plain cut), then the coolant arc glide (arcs are the dearest thing to draw), then the band wipe. The RPM strip and bar glides are cheap and should stay.
 
 ### Simulator keys
 
@@ -28,6 +59,7 @@ To look through every screen without building anything, open `ui/parity.html`: t
 | 4 | Scenario: alternator failure |
 | 5 | Scenario: link loss and reconnect |
 | 6 | Scenario: several faults at once |
+| 7 | Demo drive (see above) |
 | 0 | Manual mode with healthy values |
 | Q / A | RPM up / down 100 |
 | W / S | Speed up / down 5 km/h |
@@ -49,22 +81,22 @@ To look through every screen without building anything, open `ui/parity.html`: t
 | H | Key list on screen |
 | Esc | Quit |
 
-Hold Shift with a value key for ten times the step. Any value key switches to manual mode and keeps the current values. Scenarios loop. The simulator has no audio; the terminal prints which sound the device would play and when.
+Hold Shift with a value key for ten times the step. Any value key switches to manual mode and keeps the current values. Scenarios loop. The terminal prints which sound slot fires and when; a slot with a file in `sounds/` is also played (see Sounds below).
 
 ## Layout
 
-- `firmware/logic/` the warning state machine and the `car_data_t` struct it reads. Plain C, no LVGL.
+- `firmware/logic/` the warning state machine, the `car_data_t` struct it reads and the list of sound slots. Plain C, no LVGL.
 - `firmware/ui/` the screens, in portable LVGL v9 C. No SDL or platform calls.
 - `firmware/fonts/` LVGL fonts made by `tools/gen_fonts.py`; source fonts and their licences in `firmware/fonts/src/`.
-- `sim/` the Mac platform layer (LVGL's SDL driver), the headless PNG exporter, made-up car data, and the simulator's `lv_conf.h`.
+- `sim/` the platform layer for the Mac and the browser (LVGL's SDL driver; `sim/web/shell.html` is the page around the canvas), the headless PNG exporter and video recorder, made-up car data, and the simulator's `lv_conf.h`.
 - `tests/` unit tests of the state machine.
 - `tools/` font conversion, HTML reference capture, comparison helpers. The Python ones need `python3 -m venv build/venv && build/venv/bin/pip install pillow fonttools opentype-feature-freezer`; font conversion also needs Node (npx).
-- `ui/` the HTML mock-ups (design reference), `ref-screens/` (the mock-up captured with headless Chrome), `lvgl-screens/` (the LVGL renders) and `parity.html`.
+- `ui/` the HTML mock-ups (design reference), `ref-screens/` (the mock-up captured with headless Chrome), `lvgl-screens/` (the LVGL renders), `parity.html`, `simulator-web.html` (the browser simulator, built) and `demo-drive.mp4`.
 - `third_party/lvgl` LVGL, a git submodule pinned at v9.6.0.
 - `docs/` research notes.
-- `sounds/` put your own audio clips here. Nothing copyrighted is kept in this repo.
+- `sounds/` empty slots for your own audio clips; `sounds/README.md` lists them. Audio files there are ignored by git. Nothing copyrighted is kept in this repo.
 
-The firmware entry points are three calls: `dash_ui_init()` once at start, then `warn_update()` and `dash_ui_update()` every tick. The simulator fills `car_data_t` now; the ELM327 code will fill the same struct later.
+The firmware entry points are few: `dash_ui_init()` once at start, then `warn_update()`, `sound_update()` and `dash_ui_update()` every tick. The simulator fills `car_data_t` now; the ELM327 code will fill the same struct later.
 
 ## Warning rules
 
@@ -104,6 +136,24 @@ How the rules combine:
 - Nothing is judged during the start-up self-check.
 
 Not verified on the car: every 2AZ-FE threshold, and whether this ECU answers the intake air, throttle, fuel trim and O2 requests at all. Check engine keeps the full screen for as long as a code is stored, as v2 draws it; on the road that may want a time limit.
+
+## Sounds
+
+No audio is in the repo. There are nine named slots, each an empty place for a file of yours: `sounds/<slot>.wav`, 16-bit mono WAV at 22 050 Hz (uncompressed, so the board needs no decoder; `sounds/README.md` has the reasons and an ffmpeg line to convert).
+
+| Slot | Plays | When |
+|---|---|---|
+| `boot` | once | Power-on, as the self-check begins |
+| `confirm` | once | Self-check passed; a caution or alarm cleared back to normal |
+| `speed_chime` | repeats | Speed chime owns the screen |
+| `caution` | once | A caution starts (every caution rule with a sound, except the two below) |
+| `warning` | once | Over-voltage, misfire code |
+| `alarm` | repeats | Coolant alarm or over-rev owns the screen |
+| `check_engine` | once | Each stored fault code not seen before |
+| `link_lost` | once | Adapter silent for 3 s |
+| `link_restored` | once | First reply after that |
+
+The list is `SOUND_SLOT_TABLE` in `firmware/logic/sound.h`. `sound_update()` picks the slot from the rule table's sound column and calls `sound_play(slot)` or `sound_loop(slot)`, which each platform provides. The Mac simulator plays the file if it is there and otherwise stays silent, saying so once; the web simulator shows the slot name as it fires and can play files you pick from your disk (they are not uploaded or stored). The device side is not written.
 
 ## Fonts
 

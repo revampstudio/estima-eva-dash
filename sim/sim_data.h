@@ -14,6 +14,7 @@ typedef struct {
     bool link_alive;        /* true: every tick counts as a fresh reply from the adapter */
     bool o2_switching;      /* true: the O2 voltage flips rich/lean like a healthy sensor */
     uint32_t sound_once;    /* one-shot sounds seen since the caller last cleared this */
+    uint32_t poll_next;     /* demo drive: the next OBD poll slot to deliver */
 } sim_t;
 
 void sim_power_on(sim_t *s);                    /* cold boot: clock 0, no link, no data            */
@@ -28,7 +29,7 @@ void sim_gallery(sim_t *s, warn_state_t st);
 
 /* Scenarios */
 typedef enum {
-    SCN_COLD_START = 0, SCN_NORMAL_DRIVE, SCN_OVERHEAT, SCN_ALTERNATOR, SCN_LINK_LOSS, SCN_MULTI_FAULT, SCN_COUNT
+    SCN_COLD_START = 0, SCN_NORMAL_DRIVE, SCN_OVERHEAT, SCN_ALTERNATOR, SCN_LINK_LOSS, SCN_MULTI_FAULT, SCN_DEMO, SCN_COUNT
 } scenario_t;
 const char *scenario_name(scenario_t sc);
 uint32_t scenario_length_ms(scenario_t sc);

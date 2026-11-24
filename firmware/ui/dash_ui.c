@@ -1,9 +1,11 @@
-/* dash_ui.c - picks which of the five screen layouts shows the current state. */
+/* dash_ui.c - picks which of the five screen layouts shows the current state, and opens the
+ * new layout over the old one when that changes (ui_reveal, times in anim_config.h). */
 #include "dash_ui.h"
 #include "screens.h"
 
 enum { P_BOOT, P_NORMAL, P_ALARM, P_LOWBATT, P_DTC, P_COUNT };
 static lv_obj_t *s_panel[P_COUNT];
+static int s_shown = -1;            /* the layout on top */
 static bool s_still;
 
 void fmt_uptime(char *buf, size_t n, uint32_t ms)
@@ -30,9 +32,10 @@ void dash_ui_init(lv_obj_t *screen)
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     lv_obj_set_scrollable(screen, false);
     for (int i = 0; i < P_COUNT; i++) {
-        s_panel[i] = ui_panel(screen);
-        lv_obj_set_hidden(s_panel[i], true);
+        s_panel[i] = ui_reveal(screen, 0, 0, UI_W, UI_H, UI_REVEAL_OPEN, true);
+        ui_reveal_edge(s_panel[i], i == P_ALARM ? UI_R : UI_O);
     }
+    s_shown = -1;
     scr_boot_create(s_panel[P_BOOT]);
     scr_normal_create(s_panel[P_NORMAL]);
     scr_alarm_create(s_panel[P_ALARM]);
@@ -43,21 +46,39 @@ void dash_ui_init(lv_obj_t *screen)
 void dash_ui_set_still(bool still)
 {
     s_still = still;
+    ui_anim_still(still);
 }
 
 void dash_ui_update(const car_data_t *car, const warn_out_t *out)
 {
-    int show;
-    switch (out->top) {
-        case WARN_BOOT:          show = P_BOOT;    scr_boot_update(car, out);    break;
-        case WARN_COOLANT_ALARM: show = P_ALARM;   scr_alarm_update(car, out);   break;
-        case WARN_LOW_BATTERY:   show = P_LOWBATT; scr_lowbatt_update(car, out); break;
-        case WARN_CHECK_ENGINE:  show = P_DTC;     scr_dtc_update(car, out);     break;
-        default:                 show = P_NORMAL;  scr_normal_update(car, out, s_still); break;
+    int show = out->top == WARN_BOOT ? P_BOOT : out->top == WARN_COOLANT_ALARM ? P_ALARM :
+               out->top == WARN_LOW_BATTERY ? P_LOWBATT : out->top == WARN_CHECK_ENGINE ? P_DTC : P_NORMAL;
+    bool entered = show != s_shown;
+    if (entered) {
+        ui_blink_restart(car->now_ms);  /* a new screen arrives with everything lit, then starts to blink */
+        /* tell the layout it is about to appear, before it is filled in */
+        switch (show) {
+            case P_BOOT:    scr_boot_enter(); break;
+            case P_NORMAL:  scr_normal_enter(s_shown == P_BOOT); break;
+            case P_ALARM:   scr_alarm_enter(); break;
+            case P_LOWBATT: scr_lowbatt_enter(); break;
+            default: break;
+        }
     }
-    for (int i = 0; i < P_COUNT; i++) {
-        bool hidden = i != show;
-        if (lv_obj_is_hidden(s_panel[i]) != hidden) lv_obj_set_hidden(s_panel[i], hidden);
+    switch (show) {
+        case P_BOOT:    scr_boot_update(car, out, s_still);    break;
+        case P_ALARM:   scr_alarm_update(car, out);   break;
+        case P_LOWBATT: scr_lowbatt_update(car, out); break;
+        case P_DTC:     scr_dtc_update(car, out);     break;
+        default:        scr_normal_update(car, out, s_still); break;
     }
+    if (entered) {
+        /* the new layout, already complete, opens over the old one; the very first appears at once */
+        ui_reveal_to_front(s_panel[show]);
+        ui_reveal_show(s_panel[show], true, s_shown < 0 ? 0 : show == P_ALARM ? UI_ANIM_SCREEN_ALARM_MS : UI_ANIM_SCREEN_MS);
+        s_shown = show;
+    }
+    if (!ui_reveal_busy(s_panel[show]))
+        for (int i = 0; i < P_COUNT; i++) if (i != show) ui_reveal_show(s_panel[i], false, 0);
     ui_blink_tick(car->now_ms, s_still);
 }

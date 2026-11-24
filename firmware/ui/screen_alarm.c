@@ -8,11 +8,11 @@ void scr_alarm_create(lv_obj_t *p)
 {
     lv_obj_t *top = ui_stripes(p, 0, 0, 800, 28, UI_R, 56);
     lv_obj_t *bot = ui_stripes(p, 0, 452, 800, 28, UI_R, 56);
-    ui_blink_add(top, 1000, 0);
-    ui_blink_add(bot, 1000, 0);
+    ui_blink_add(top, UI_BLINK_SLOW_MS, 0);
+    ui_blink_add(bot, UI_BLINK_SLOW_MS, 0);
 
     lv_obj_t *em = ui_text(p, 177, 76, UI_MIDDLE, &font_bc600_44, UI_WH, "EMERGENCY");
-    ui_blink_add(em, 500, 0);
+    ui_blink_add(em, UI_BLINK_FAST_MS, 0);
     ui_rect(p, 24, 91, 306, 3, UI_R);
     lv_obj_t *jp = ui_text(p, 24, 126, UI_START, &font_jp_20, UI_R, "冷却水温");
     lv_obj_update_layout(jp);
@@ -39,6 +39,13 @@ void scr_alarm_create(lv_obj_t *p)
     ui_text(p, 572, 418, UI_MIDDLE, &font_jp_190, UI_WH, "事態");
 }
 
+static ui_glide_t g_bar;
+
+void scr_alarm_enter(void)
+{
+    ui_glide_clear(&g_bar);
+}
+
 void scr_alarm_update(const car_data_t *car, const warn_out_t *out)
 {
     (void)out;
@@ -46,7 +53,7 @@ void scr_alarm_update(const car_data_t *car, const warn_out_t *out)
     ui_text_fmt(a.num, "%d", round_i(t));
     float f = (t - 40.0f) / 80.0f;
     f = f < 0 ? 0 : f > 1 ? 1 : f;
-    ui_segbar_set(a.bar, round_i(f * 20));
+    ui_segbar_set(a.bar, round_i(ui_glide(&g_bar, f * 20, UI_ANIM_GLIDE_SLOW_MS)));
     ui_text_fmt(a.summary, "%d KM/H" GAP5 "%d RPM" GAP5 "%.1f V",
                 round_i(car->speed_kmh), round_i(car->rpm / 10.0f) * 10, (double)car->batt_v);
 }

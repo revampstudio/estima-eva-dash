@@ -11,8 +11,8 @@ void caution_page_create(lv_obj_t *p, caution_page_t *c, ui_col_t status_col)
 
     lv_obj_t *hex = ui_hex(p, 120, 236, 84, 6, UI_O);
     c->big = ui_text(p, 120, 282, UI_MIDDLE, &font_bc600_130, UI_O, "!");
-    ui_blink_add(hex, 1000, 0);
-    ui_blink_add(c->big, 1000, 0);
+    ui_blink_add(hex, UI_BLINK_SLOW_MS, 0);
+    ui_blink_add(c->big, UI_BLINK_SLOW_MS, 0);
     c->jp = ui_text(p, 120, 372, UI_MIDDLE, &font_jp_32, UI_O, "");
     c->sub = ui_text(p, 120, 402, UI_MIDDLE, &font_bc600_22, UI_O, "");
 
@@ -23,7 +23,7 @@ void caution_page_create(lv_obj_t *p, caution_page_t *c, ui_col_t status_col)
 
     c->rule = ui_rect(p, 16, 436, 768, 1, status_col);
     c->square = ui_rect(p, 16, 452, 12, 12, status_col);
-    ui_blink_add(c->square, 1000, 0);
+    ui_blink_add(c->square, UI_BLINK_SLOW_MS, 0);
     c->status = ui_text(p, 38, 464, UI_START, &font_bc600_20, status_col, "");
     c->time = ui_text(p, 784, 464, UI_END, &font_bc600_20, UI_O, "");
 }
@@ -54,6 +54,13 @@ void scr_lowbatt_create(lv_obj_t *p)
     ui_text_set(lb.c.line1, "ENGINE OFF // START ENGINE OR SWITCH OFF LOADS");
 }
 
+static ui_glide_t g_lb;
+
+void scr_lowbatt_enter(void)
+{
+    ui_glide_clear(&g_lb);
+}
+
 void scr_lowbatt_update(const car_data_t *car, const warn_out_t *out)
 {
     (void)out;
@@ -61,7 +68,7 @@ void scr_lowbatt_update(const car_data_t *car, const warn_out_t *out)
     float v = car->batt_v, f = (v - 10.0f) / 6.0f;
     f = f < 0 ? 0 : f > 1 ? 1 : f;
     ui_text_fmt(lb.num, "%.1f", (double)v);
-    ui_segbar_set(lb.bar, round_i(f * 24));
+    ui_segbar_set(lb.bar, round_i(ui_glide(&g_lb, f * 24, UI_ANIM_GLIDE_MS)));
     ui_text_fmt(lb.c.line2, "COOLANT %d " DEGC GAP5 "%d RPM" GAP5 "%d KM/H",
                 round_i(car->coolant_c), round_i(car->rpm / 10.0f) * 10, round_i(car->speed_kmh));
     ui_text_fmt(lb.c.status, "STATUS: LOW VOLTAGE // %.1f V BELOW %.1f V", (double)v, (double)WARN_LOWBATT_ON_V);

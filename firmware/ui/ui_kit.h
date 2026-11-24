@@ -9,6 +9,7 @@
 
 #include "lvgl.h"
 #include "../fonts/dash_fonts.h"
+#include "anim_config.h"
 
 #define UI_W 800
 #define UI_H 480
@@ -57,10 +58,32 @@ lv_obj_t *ui_path(lv_obj_t *parent, const lv_point_t *pts, int n, int width, ui_
 void      ui_path_dashed(lv_obj_t *path, bool dashed);
 void      ui_path_col(lv_obj_t *path, ui_col_t c);
 
+/* ---- motion (times in anim_config.h). All of it is off in still mode. ---------------------- */
+void ui_anim_still(bool still);
+
+/* glide: a number that moves from the last reading to the new one instead of jumping.
+ * Keep one ui_glide_t per gauge in static storage; draw the value ui_glide() returns. */
+typedef struct { float from, to, shown; bool set; } ui_glide_t;
+float ui_glide(ui_glide_t *g, float target, uint32_t ms);      /* first call (or still mode) lands on target at once */
+void  ui_glide_reset(ui_glide_t *g, float v);                  /* be at v now; the next target glides from there */
+void  ui_glide_clear(ui_glide_t *g);                           /* forget: the next call lands at once */
+
+/* reveal: a window onto a panel, moved by resizing the window only (the panel's pixels never move).
+ *   WIPE  shown: opens left to right; hidden: closes left to right
+ *   OPEN  shown: opens from the horizontal centre line outward, edged with two lines; hidden: at once
+ * ui_reveal() returns the panel to put things on; it starts hidden. */
+typedef enum { UI_REVEAL_WIPE = 0, UI_REVEAL_OPEN } ui_reveal_kind_t;
+lv_obj_t *ui_reveal(lv_obj_t *parent, int x, int y, int w, int h, ui_reveal_kind_t kind, bool black_bg);
+void      ui_reveal_show(lv_obj_t *panel, bool show, uint32_t ms);     /* ms 0 = at once */
+bool      ui_reveal_busy(lv_obj_t *panel);
+void      ui_reveal_edge(lv_obj_t *panel, ui_col_t c);
+void      ui_reveal_to_front(lv_obj_t *panel);
+
 /* blinking = visibility toggle only. period 1000 = slow, 500 = fast; phase shifts the cycle. */
 void ui_blink_add(lv_obj_t *obj, uint16_t period_ms, uint16_t phase_ms);
 void ui_blink_hold(lv_obj_t *obj, bool hold);                  /* true = stay on, do not blink */
 void ui_blink_tick(uint32_t now_ms, bool still);               /* still = everything shown (screenshots) */
 bool ui_blink_on(uint32_t now_ms, uint16_t period_ms, bool still);
+void ui_blink_restart(uint32_t now_ms);                        /* every blink starts its "on" half now */
 
 #endif

@@ -95,10 +95,17 @@ static struct { lv_obj_t *obj; uint16_t period, phase; bool want, hold; } s_blin
 static int s_blink_n;
 static bool s_blink_still;
 static uint32_t s_blink_now;
+#define BLINK_CYCLE 2000u               /* every blink period divides this */
+static uint32_t s_blink_shift;          /* moves the cycle so that it began at the last ui_blink_restart() */
 
 bool ui_blink_on(uint32_t now_ms, uint16_t period_ms, bool still)
 {
-    return still || (now_ms % period_ms) < (uint32_t)(period_ms / 2);
+    return still || ((now_ms % BLINK_CYCLE + s_blink_shift) % period_ms) < (uint32_t)(period_ms / 2);
+}
+
+void ui_blink_restart(uint32_t now_ms)
+{
+    s_blink_shift = BLINK_CYCLE - now_ms % BLINK_CYCLE;
 }
 
 static void set_hidden(lv_obj_t *o, bool hidden)
@@ -143,6 +150,167 @@ void ui_show(lv_obj_t *obj, bool show)
         }
     }
     set_hidden(obj, !show);
+}
+
+/* ------------------------------------------------------------------ motion */
+
+static bool s_anim_still;
+
+void ui_anim_still(bool still)
+{
+    s_anim_still = still;
+}
+
+static void glide_exec(void *var, int32_t v)
+{
+    ui_glide_t *g = var;
+    g->shown = g->from + (g->to - g->from) * (float)v / 1024.0f;
+}
+
+void ui_glide_reset(ui_glide_t *g, float v)
+{
+    lv_anim_delete(g, glide_exec);
+    g->from = g->to = g->shown = v;
+    g->set = true;
+}
+
+void ui_glide_clear(ui_glide_t *g)
+{
+    lv_anim_delete(g, glide_exec);
+    g->set = false;
+}
+
+float ui_glide(ui_glide_t *g, float target, uint32_t ms)
+{
+    if (s_anim_still || !g->set || ms == 0) {
+        ui_glide_reset(g, target);
+    } else if (target != g->to) {
+        lv_anim_t a;
+        g->from = g->shown;
+        g->to = target;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, g);
+        lv_anim_set_exec_cb(&a, glide_exec);
+        lv_anim_set_values(&a, 0, 1024);
+        lv_anim_set_duration(&a, ms);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+        lv_anim_start(&a);                                 /* replaces a glide still under way */
+    }
+    return g->shown;
+}
+
+typedef struct {
+    int x, y, w, h;
+    ui_reveal_kind_t kind;
+    lv_obj_t *panel, *edge[2];
+    bool shown, busy;
+} reveal_t;
+
+/* the window: `a` pixels closed at the left / top, `b` at the right / bottom */
+static void reveal_window(lv_obj_t *clip, reveal_t *r, int a, int b)
+{
+    bool open = r->kind == UI_REVEAL_OPEN;
+    int len = (open ? r->h : r->w) - a - b;
+    if (len <= 0) { set_hidden(clip, true); return; }
+    if (open) {
+        lv_obj_set_pos(clip, r->x, r->y + a);
+        lv_obj_set_size(clip, r->w, len);
+        lv_obj_set_pos(r->panel, 0, -a);
+        lv_obj_set_y(r->edge[1], len - UI_ANIM_EDGE_PX);
+    } else {
+        lv_obj_set_pos(clip, r->x + a, r->y);
+        lv_obj_set_size(clip, len, r->h);
+        lv_obj_set_pos(r->panel, -a, 0);
+    }
+    set_hidden(clip, false);
+}
+
+static void reveal_exec(void *var, int32_t v)
+{
+    lv_obj_t *clip = var;
+    reveal_t *r = lv_obj_get_user_data(clip);
+    if (r->kind == UI_REVEAL_OPEN) {
+        int half = (r->h / 2) * (1024 - v) / 1024;
+        reveal_window(clip, r, half, half);
+    } else if (r->shown) {
+        reveal_window(clip, r, 0, r->w * (1024 - v) / 1024);
+    } else {
+        reveal_window(clip, r, r->w * v / 1024, 0);
+    }
+}
+
+static void reveal_settle(lv_obj_t *clip, reveal_t *r)
+{
+    r->busy = false;
+    for (int i = 0; i < 2; i++) if (r->edge[i]) set_hidden(r->edge[i], true);
+    if (r->shown) reveal_window(clip, r, 0, 0);
+    else set_hidden(clip, true);
+}
+
+static void reveal_done(lv_anim_t *a)
+{
+    lv_obj_t *clip = a->var;
+    reveal_settle(clip, lv_obj_get_user_data(clip));
+}
+
+lv_obj_t *ui_reveal(lv_obj_t *parent, int x, int y, int w, int h, ui_reveal_kind_t kind, bool black_bg)
+{
+    lv_obj_t *clip = bare(parent, x, y, w, h);
+    reveal_t *r = lv_malloc_zeroed(sizeof *r);
+    lv_obj_set_user_data(clip, r);
+    lv_obj_add_event_cb(clip, free_user_data, LV_EVENT_DELETE, r);
+    r->x = x; r->y = y; r->w = w; r->h = h; r->kind = kind;
+    r->panel = bare(clip, 0, 0, w, h);
+    if (black_bg) {
+        lv_obj_set_style_bg_opa(r->panel, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(r->panel, ui_col(UI_K), 0);
+    }
+    if (kind == UI_REVEAL_OPEN) {
+        for (int i = 0; i < 2; i++) {
+            r->edge[i] = ui_rect(clip, 0, 0, w, UI_ANIM_EDGE_PX, UI_O);
+            lv_obj_set_hidden(r->edge[i], true);
+        }
+    }
+    lv_obj_set_hidden(clip, true);
+    return r->panel;
+}
+
+void ui_reveal_show(lv_obj_t *panel, bool show, uint32_t ms)
+{
+    lv_obj_t *clip = lv_obj_get_parent(panel);
+    reveal_t *r = lv_obj_get_user_data(clip);
+    if (show == r->shown && (r->busy ? ms != 0 : true)) return;
+    lv_anim_delete(clip, reveal_exec);
+    r->shown = show;
+    if (s_anim_still || ms == 0 || (r->kind == UI_REVEAL_OPEN && !show)) { reveal_settle(clip, r); return; }
+    r->busy = true;
+    for (int i = 0; i < 2; i++) if (r->edge[i]) set_hidden(r->edge[i], false);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, clip);
+    lv_anim_set_exec_cb(&a, reveal_exec);
+    lv_anim_set_values(&a, 0, 1024);
+    lv_anim_set_duration(&a, ms);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_completed_cb(&a, reveal_done);
+    lv_anim_start(&a);
+}
+
+bool ui_reveal_busy(lv_obj_t *panel)
+{
+    reveal_t *r = lv_obj_get_user_data(lv_obj_get_parent(panel));
+    return r->busy;
+}
+
+void ui_reveal_edge(lv_obj_t *panel, ui_col_t c)
+{
+    reveal_t *r = lv_obj_get_user_data(lv_obj_get_parent(panel));
+    for (int i = 0; i < 2; i++) if (r->edge[i]) ui_rect_col(r->edge[i], c);
+}
+
+void ui_reveal_to_front(lv_obj_t *panel)
+{
+    lv_obj_move_foreground(lv_obj_get_parent(panel));
 }
 
 /* ------------------------------------------------------------------ text */
