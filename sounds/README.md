@@ -1,8 +1,28 @@
 # Sound slots
 
-Empty on purpose. The dashboard knows **when** each sound plays; the clips are yours to add.
-Drop a file with the slot's name in this folder and it is used; leave a slot empty and it stays silent.
-Audio files in this folder are ignored by git, so nothing here is ever committed.
+The dashboard knows **when** each sound plays; this folder holds **what** plays.
+A file with the slot's name is used; a missing slot stays silent. Replace any file to change that sound.
+
+All nine are generic alarm and UI tones synthesised from plain waveforms by `tools/gen_tones.py`
+(no recordings, no third-party audio). Only the nine slot files are committed; any other file you
+drop here stays local.
+
+| Slot | Current tone | Length |
+|---|---|---|
+| boot | power sweep: rising saw sweep into a chime | 2.0 s |
+| confirm | square click: hard 2.5 kHz digital click | 0.5 s |
+| speed_chime | ding loop: bell ding once per second | 1.0 s |
+| caution | whoop: rising 500 to 1500 Hz square sweep | 1.0 s |
+| warning | master warning: cockpit-style triple chime | 1.5 s |
+| alarm | klaxon: harsh detuned honk with a pause | 1.0 s |
+| check_engine | pulse buzz: low 440 Hz buzz, five pulses | 1.0 s |
+| link_lost | triple beep: beep-beep-beep, pause | 1.0 s |
+| link_restored | up three: three rising notes | 0.7 s |
+
+Picked by ear from 47 candidates on 25 Nov 2026. `python3 tools/gen_tones.py out/` regenerates all 47
+(needs numpy); the file names there are `<group>__<name>.wav`, and the picks above are
+`alarm__klaxon`, `warning__master_warning`, `alarm__whoop`, `speed_chime__ding_loop`, `alarm__pulse_buzz`,
+`alarm__triple_beep`, `link_restored__up_three`, `confirm__square_click`, `boot__power_sweep`.
 
 | Slot | File | Plays | When | Suggested length |
 |---|---|---|---|---|

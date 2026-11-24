@@ -1,4 +1,13 @@
-# your own clips go here; audio files are not committed
+# the nine slot clips are committed; anything else you drop here stays local
 *
 !.gitignore
 !README.md
+!boot.wav
+!confirm.wav
+!speed_chime.wav
+!caution.wav
+!warning.wav
+!alarm.wav
+!check_engine.wav
+!link_lost.wav
+!link_restored.wav
