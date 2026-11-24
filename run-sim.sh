@@ -10,6 +10,7 @@ if ! pkg-config --exists sdl2 2>/dev/null; then
 fi
 [ -f third_party/lvgl/lvgl.h ] || git submodule update --init --depth 1 third_party/lvgl
 
+mkdir -p build
 GEN=""; command -v ninja >/dev/null && GEN="-G Ninja"
 cmake -S . -B build/sim $GEN -DCMAKE_BUILD_TYPE=Release > build/sim-configure.log 2>&1 || { cat build/sim-configure.log; exit 1; }
 if [ "$1" = "--export" ]; then
