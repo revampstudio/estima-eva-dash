@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Estima dash simulator</title>
 <!-- Built by ./build-web.sh from sim/web/shell.html. Self-contained: the simulator (C compiled to
-     WebAssembly, fonts included) is embedded below; this page loads nothing from the network. -->
+     WebAssembly, fonts included) and the nine sound clips from sounds/ are embedded below; this page
+     loads nothing from the network. -->
 <style>
   html, body { margin: 0; background: #000; color: #ccc; font: 14px/1.4 system-ui, sans-serif; }
   #stage { overflow-x: auto; }
@@ -72,7 +73,7 @@
     <button data-scale="fit">Fit</button>
   </div>
 
-  <h2>Sounds (empty slots: load your own files)</h2>
+  <h2>Sounds (the nine built-in tones play by themselves; load files to try others)</h2>
   <div class="row">
     <label><input type="file" id="sndfiles" multiple accept="audio/*,.wav,.mp3,.ogg"> files named by slot, e.g. caution.wav</label>
   </div>
@@ -169,7 +170,9 @@ document.addEventListener('click', function (e) {
 
 // ---- sounds: the C side says which slot fires (same decision as on the device). The page shows the
 // slot name, and plays a file if one was picked for it. Files stay in the browser: nothing is uploaded.
-var SLOTS = [], clips = {}, looping = null, onceTimer = 0;
+var BUILTIN = /*DASH_SOUNDS*/{};        // slot -> data: URI of sounds/<slot>.wav, put in by build-web.sh
+var SLOTS = [], clips = {}, own = {}, looping = null, onceTimer = 0;
+Object.keys(BUILTIN).forEach(function (s) { clips[s] = new Audio(BUILTIN[s]); });
 function soundEvent(name, mode) {          // mode 0 = once, 1 = repeat start, 2 = repeat stop
   if (mode === 0) {
     var e = $('snd-once');
@@ -192,17 +195,21 @@ function playClip(name, loop) {
   a.loop = loop;
   a.currentTime = 0;
   var p = a.play();
-  if (p && p.catch) p.catch(function (err) { console.warn('sound ' + name + ': ' + err.message); });
+  // a browser may refuse sound until the page has been clicked or tapped once: then this one is skipped
+  if (p && p.catch) p.catch(function () { $('snd-once').title = 'the browser blocked sound until the first click'; });
 }
 function showSlots() {
-  $('slots').innerHTML = 'Slots: ' + SLOTS.map(function (s) { return clips[s] ? '<b>' + s + ' (loaded)</b>' : s; }).join(', ');
+  $('slots').innerHTML = 'Slots: ' + SLOTS.map(function (s) {
+    return own[s] ? '<b>' + s + ' (loaded)</b>' : clips[s] ? s + ' (built in)' : s + ' (empty)'; }).join(', ');
 }
 $('sndfiles').addEventListener('change', function (e) {
   Array.prototype.forEach.call(e.target.files, function (f) {
     var slot = f.name.replace(/\.[^.]*$/, '').toLowerCase();
     if (SLOTS.indexOf(slot) < 0) return;
-    if (clips[slot]) { clips[slot].pause(); URL.revokeObjectURL(clips[slot].src); }
+    if (clips[slot]) clips[slot].pause();
+    if (own[slot]) URL.revokeObjectURL(clips[slot].src);
     clips[slot] = new Audio(URL.createObjectURL(f));
+    own[slot] = true;
   });
   showSlots();
 });

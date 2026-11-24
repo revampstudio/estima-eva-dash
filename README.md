@@ -35,7 +35,7 @@ To rebuild it: `brew install emscripten`, then `./build-web.sh`. The page shell 
 
 Scenario 7 is one 84 s drive through the main screens: self-check, cold engine, normal driving, speed chime, coolant caution, coolant alarm, recovery, charging fault, link lost, reconnect. The data is fed the way a WiFi ELM327 on K-line would feed it: one reply every 125 ms, so RPM arrives 3 times a second, speed twice, coolant and battery once, each in the steps the ECU reports (whole km/h, whole degrees, 0.1 V) with a little noise. The car behind it is made up (`sim/sim_data.c`), and it warms up in 15 s where a real engine takes minutes.
 
-`ui/demo-drive.mp4` is that drive recorded from the LVGL framebuffer, not from a screen: `./run-sim.sh --record demo` steps the clock 1/30 s per frame, so the video is 30 frames a second and the same on every run. It has no sound.
+`ui/demo-drive.mp4` is that drive recorded from the LVGL framebuffer, not from a screen: `./run-sim.sh --record demo` steps the clock 1/30 s per frame, so the video is 30 frames a second and the same on every run. Its sound track is not edited in: the recorder runs the same `sound_update()` as the simulator on that clock and mixes the clips in `sounds/` with the simulator's own mixer, 735 samples per frame, so each sound starts on the frame its screen appears. It prints the timeline of screens and sounds as it goes.
 
 What moves, and how (all times in `firmware/ui/anim_config.h`; the code is in the portable UI layer, so the device gets it too):
 
@@ -43,6 +43,7 @@ What moves, and how (all times in `firmware/ui/anim_config.h`; the code is in th
 - The caution / alarm band wipes in over the header from the left and wipes out the same way (220 / 180 ms).
 - A change of layout (self-check to driving, driving to a full-screen alert and back) opens the new screen from the centre line outward, edged with a line in its colour (280 ms, 200 ms for the alarm).
 - The self-check screen builds up row by row, then ticks its checks off from real data. After it the gauges rise from zero.
+- A segment of a bar lights or goes out only when the value is clearly past its boundary (`UI_SEG_HYSTERESIS`, a quarter of a segment), so reading noise cannot make one segment flicker.
 - Blinking is on / off only: 1 Hz, and 2 Hz for the EMERGENCY heading and the over-rev segments. A new screen always arrives lit.
 - No fades or transparency: the panel is RGB565 and large translucent areas would band and cost a full-screen blend.
 
@@ -153,7 +154,7 @@ There are nine named slots, each a file `sounds/<slot>.wav`, 16-bit mono WAV at 
 | `link_lost` | once | Adapter silent for 3 s |
 | `link_restored` | once | First reply after that |
 
-The list is `SOUND_SLOT_TABLE` in `firmware/logic/sound.h`. `sound_update()` picks the slot from the rule table's sound column and calls `sound_play(slot)` or `sound_loop(slot)`, which each platform provides. The Mac simulator plays the file if it is there and otherwise stays silent, saying so once; the web simulator shows the slot name as it fires and can play files you pick from your disk (they are not uploaded or stored). The device side is not written.
+The list is `SOUND_SLOT_TABLE` in `firmware/logic/sound.h`. `sound_update()` picks the slot from the rule table's sound column and calls `sound_play(slot)` or `sound_loop(slot)`, which each platform provides. The Mac simulator plays the file if it is there and otherwise stays silent, saying so once. The web simulator has the nine files built in (`./build-web.sh` embeds them), shows the slot name as it fires, and can play other files you pick from your disk (they are not uploaded or stored). The video recorder uses the Mac simulator's player. The device side is not written; the clips will go into the board's flash.
 
 ## Fonts
 
@@ -196,6 +197,6 @@ Look inspired by the MIT-licensed [idrive7-EVAHUD](https://github.com/PenguinDuk
 
 - Screen and brain in one: a 5-inch 800x480 ESP32-S3 display board, programmed over USB-C.
 - Car data: WiFi ELM327 v1.5 adapter (PIC18F25K80 chip). The board joins the adapter's network in code at start-up. The car speaks Toyota K-line, not generic OBD-II, so the adapter gets a custom init. Test the adapter on the car with a phone app before buying anything else.
-- Sound: small speaker on the board's speaker output; clips read from the SD card `sounds/` folder.
+- Sound: small speaker on the board's speaker output; clips stored in the board's flash (no SD card, see `docs/parts-2026-11-25.md`).
 - Power: ignition-switched 12 V socket.
 - Case: 3D printed, to be designed once the board is chosen.

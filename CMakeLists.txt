@@ -59,8 +59,12 @@ target_link_libraries(dash_ui PUBLIC lvgl dash_logic m)
 set_source_files_properties(${UI_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 
 # --- headless PNG exporter (no SDL) ----------------------------------------------------------
-add_executable(dash_export sim/export.c)
-target_link_libraries(dash_export dash_ui dash_simdata)
+if(NOT EMSCRIPTEN)
+  # (SDL here only reads the WAV files for the recorder's sound track; there is still no window)
+  add_executable(dash_export sim/export.c sim/sim_sound.c)
+  target_link_libraries(dash_export dash_ui dash_simdata PkgConfig::SDL2)
+  target_include_directories(dash_export PRIVATE ${SDL2_INCLUDE_DIRS}/..)
+endif()
 
 # --- simulator (LVGL's SDL driver): a Mac window, or with Emscripten one JS file with the wasm inside
 add_executable(dash_sim sim/main_sdl.c sim/sim_sound.c)

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build the browser simulator: ui/simulator-web.html, ONE self-contained file (wasm, fonts and
-# JavaScript all inside it). Open it straight from disk; it needs no server and no network.
+# Build the browser simulator: ui/simulator-web.html, ONE self-contained file (wasm, fonts,
+# JavaScript and the sound clips from sounds/ all inside it). Open it straight from disk; it needs no server and no network.
 # Same C sources as the Mac simulator (sim/main_sdl.c, firmware/), compiled with Emscripten.
 set -e
 cd "$(dirname "$0")"
@@ -22,6 +22,19 @@ shell = open('sim/web/shell.html', encoding='utf-8').read()
 mark = '/*DASH_SIM_JS*/'
 assert shell.count(mark) == 1
 html = shell.replace(mark, js)
+
+# the slot clips that exist in sounds/ go in too, as data: URIs, so the page has sound with no other file
+import base64, json, os, re
+slots = re.findall(r'X\(\w+,\s*"(\w+)"', open('firmware/logic/sound.h', encoding='utf-8').read())
+clips = {}
+for s in slots:
+    path = 'sounds/%s.wav' % s
+    if os.path.exists(path):
+        clips[s] = 'data:audio/wav;base64,' + base64.b64encode(open(path, 'rb').read()).decode('ascii')
+mark = '/*DASH_SOUNDS*/{}'
+assert html.count(mark) == 1
+html = html.replace(mark, json.dumps(clips))
+print('sound clips built in: %d of %d' % (len(clips), len(slots)))
 open('ui/simulator-web.html', 'w', encoding='utf-8').write(html)
 print('wrote ui/simulator-web.html, %.2f MB' % (len(html.encode('utf-8')) / 1e6))
 PY

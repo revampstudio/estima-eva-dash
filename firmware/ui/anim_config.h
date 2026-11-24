@@ -14,6 +14,11 @@
 #define UI_ANIM_GLIDE_SLOW_MS    450    /* coolant arc: one reading a second, and heat moves slowly */
 #define UI_ANIM_SWEEP_MS         600    /* gauges rising from zero when the driving screen first appears */
 
+/* segmented bars: a lit segment count only changes once the value is this far (in segments) past
+ * the half-way point, so reading noise at a boundary cannot make one segment flicker.
+ * 0.25 of an RPM segment is 50 r/min. Still mode rounds plainly. */
+#define UI_SEG_HYSTERESIS        0.25f
+
 /* header band (caution / alarm): wipes in from the left over the header text, wipes out the same way */
 #define UI_ANIM_BAND_IN_MS       220
 #define UI_ANIM_BAND_OUT_MS      180

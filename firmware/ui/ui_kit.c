@@ -420,6 +420,16 @@ void ui_segbar_set(lv_obj_t *bar, int lit)
     if (b->lit != lit) { b->lit = lit; lv_obj_invalidate(bar); }
 }
 
+void ui_segbar_set_value(lv_obj_t *bar, float segments)
+{
+    segbar_t *b = lv_obj_get_user_data(bar);
+    int want = (int)floorf(segments + 0.5f);
+    /* one step up or down has to be meant: the value must be clear of the boundary, not sitting on it */
+    if (!s_anim_still && (want == b->lit + 1 || want == b->lit - 1) &&
+        fabsf(segments - (float)b->lit) < 0.5f + UI_SEG_HYSTERESIS) return;
+    ui_segbar_set(bar, want);
+}
+
 void ui_segbar_hide_lit_from(lv_obj_t *bar, int first)
 {
     segbar_t *b = lv_obj_get_user_data(bar);

@@ -451,7 +451,7 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
     /* RPM strip */
     bool rpm_ok = !(miss & CAR_F_RPM);
     float rpm_to = (!rpm_ok || stale) ? 0 : car->rpm < 0 ? 0 : car->rpm > RPM_MAX ? RPM_MAX : car->rpm;
-    ui_segbar_set(n.rpmbar, round_i(ui_glide(&g_rpm, rpm_to, g_ms) / 200.0f));
+    ui_segbar_set_value(n.rpmbar, ui_glide(&g_rpm, rpm_to, g_ms) / 200.0f);
     ui_segbar_hide_lit_from(n.rpmbar, v.rpm_blink && !ui_blink_on(car->now_ms, UI_BLINK_FAST_MS, still) ? RPM_RED_FROM : -1);
     ui_show(n.rpm_mark, v.rpm_mark > 0);
     if (v.rpm_mark > 0) lv_obj_set_x(n.rpm_mark, round_i(16.0f + 768.0f * v.rpm_mark / RPM_MAX) - 1);
@@ -501,7 +501,7 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
     ui_text_set(n.aux_unit, v.aux_unit);
     float span = v.aux_max - v.aux_min, frac = (v.aux_v - v.aux_min) / span;
     frac = frac < 0 ? 0 : frac > 1 ? 1 : frac;
-    ui_segbar_set(n.aux_bar, round_i(ui_glide(&g_aux, (v.aux_has && !stale) ? frac * AUX_N : 0, g_ms)));
+    ui_segbar_set_value(n.aux_bar, ui_glide(&g_aux, (v.aux_has && !stale) ? frac * AUX_N : 0, g_ms));
     g_ms = UI_ANIM_GLIDE_MS;            /* only the first move after the self-check is the slow sweep */
     g_temp_ms = UI_ANIM_GLIDE_SLOW_MS;
     for (int i = 0; i < 2; i++) {

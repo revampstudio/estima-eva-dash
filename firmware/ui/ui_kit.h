@@ -40,6 +40,7 @@ int       ui_space_width(const lv_font_t *font);
 lv_obj_t *ui_segbar(lv_obj_t *parent, int x, int y, int w, int h, int n, int gap,
                     ui_col_t col_a, ui_col_t col_b, int split);
 void      ui_segbar_set(lv_obj_t *bar, int lit);
+void      ui_segbar_set_value(lv_obj_t *bar, float segments);  /* rounds, with UI_SEG_HYSTERESIS against flicker */
 void      ui_segbar_hide_lit_from(lv_obj_t *bar, int first);   /* blink: skip lit segments >= first; -1 = none */
 
 /* arc: centre line radius r, stroke width, angles in degrees, 0 = 3 o'clock, clockwise (as lv_arc) */

@@ -57,10 +57,16 @@ Repeating slots are played end to end with no gap added: put the pause you want 
 
 - Mac simulator (`./run-sim.sh`): plays `sounds/<slot>.wav` if it exists, converting other WAV formats itself.
   The terminal prints every sound as it fires and says once which files are missing.
-- Web simulator (`ui/simulator-web.html`): shows the slot name when it fires. "Load your own files" lets you
-  pick files named by slot (`caution.wav`, `alarm.mp3`, ...); they play in the browser and are not uploaded or stored.
-- Device: copy this folder to the SD card as `sounds/`. Not built yet; the board's speaker output is not chosen,
-  so the format above is the plan, not a tested fact.
-- The demo video has no sound track.
+- Web simulator (`ui/simulator-web.html`): `./build-web.sh` puts the nine files inside the page, so it has sound
+  with nothing else to copy; rebuild after changing a file. It shows the slot name when it fires. The file picker
+  lets you try other files named by slot (`caution.wav`, `alarm.mp3`, ...); they play in the browser and are not
+  uploaded or stored. A browser may stay silent until the page has been clicked or tapped once.
+- Demo video (`./run-sim.sh --record demo`): the sound track is these files, played by the same sound logic and
+  the same two-voice mixer as the Mac simulator, on the recording's own clock.
+- Device: the clips go into the board's flash with the firmware (see `docs/parts-2026-11-25.md`; no SD card).
+  Not built yet, so the format above is the plan, not a tested fact.
+
+All players behave the same way: one voice for one-shot sounds (a new one cuts off the one still playing)
+and one for the repeating sound; when both sound at once they are added and limited to full scale.
 
 Do not add anime audio or other copyrighted clips to the repository.
