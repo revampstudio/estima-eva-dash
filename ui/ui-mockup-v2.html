@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--
+  ESTIMA // SYSTEM : UI mock-up v2 (2002 Toyota Estima ACR30W engine dashboard)
+  v2 = the four v1 screens plus the full set of warning states. Style, palette, fonts and frame size are v1's.
+  Target: 5" 800x480 landscape panel, ESP32-S3, LVGL. Every screen below is exactly 800x480.
+  Layout style adapted from the MIT-licensed idrive7-EVAHUD project by DukeAPenguin
+  (https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD). No logo, artwork, audio or commercial font is used.
+
+  PALETTE (5 colours, flat fills only, no gradients / blur / shadows / opacity)
+    black      #000000  background, text on the solid caution / warning band
+    orange     #FF8800  primary: labels, values, gauges, frames, CAUTION band
+    red        #FF2200  limits, alarm text, hazard stripes, WARNING band
+    green      #3CFF6E  OK states, status line when normal
+    off-white  #F0EAD6  speed digits, the digits of the value a warning is about, large alert glyphs
+
+  FONTS (free, SIL OFL)
+    Barlow Condensed 500/600/700  : all Latin text and digits (convert with lv_font_conv; big sizes digits-only,
+                                    plus "-" for the "---" missing-value mark and "P" for fault codes)
+    Noto Serif JP 900             : the few kanji captions (subset to the ~50 glyphs used).
+                                    Offline this page falls back to the Mac's system Mincho / DIN Condensed.
+
+  ELEMENT -> LVGL WIDGET
+    Text, digits, kanji captions .............. lv_label
+    RPM strip, voltage strip, boot progress,
+      coolant strip on the alarm .............. lv_bar (or a row of lv_obj rectangles; unlit = 1 px border, lit = filled)
+    Coolant gauge: track, value, zones ........ lv_arc (four arcs, 135 deg to 45 deg, 270 deg sweep)
+    Divider lines, scale ticks, limit markers . lv_line
+    Speed frame + corner brackets ............. lv_obj (1 px border) + lv_line
+    Hexagons (boot check, caution sign) ....... lv_line (closed 7-point polyline)
+    Hazard stripes ............................ lv_line (thick diagonals) inside a clipping lv_obj
+    Solid caution / warning band, status square,
+      reconnecting squares .................... lv_obj
+    Fault-code meaning box .................... lv_obj (1 px border) + lv_label
+    Link lost: dashed frame, dashed dividers,
+      dashed underline of held values ......... lv_line with the dash_width / dash_gap style
+    Screen background ......................... lv_obj (black)
+  ANIMATION USED: blink (visibility toggle), bar / arc / label value changes. Nothing else.
+
+  WARNING LEVELS (how each level is drawn)
+    ALARM, full screen ....... red hazard stripes, off-white digits (coolant 110 C only)
+    ALARM, band .............. solid red band replaces the header line; normal screen stays readable
+    CAUTION, band ............ solid orange band replaces the header line; normal screen stays readable
+    CAUTION, full screen ..... orange band + hexagon sign (only when the driver does not need the speed
+                               digits: engine off, or the fault-code page)
+    INFO ..................... header and status text change, nothing blinks except the status square
+  "Greyed" is not possible inside the 5-colour palette without opacity, so stale values on the link-lost
+  screen are marked by dashes instead: dashed frame, dashed dividers, dashed underline, unlit bars.
+-->
+<title>ESTIMA // SYSTEM - UI mock-up v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Serif+JP:wght@900&display=swap">
+<style>
+  html { background: #1a1a1a; }
+  body { margin: 0; padding: 24px 24px 60px; min-width: 800px; color: #cfcfcf;
+         font: 14px/1.4 -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; color: #fff; }
+  p.note { margin: 0 0 8px; max-width: 800px; color: #9a9a9a; }
+  h2 { font-size: 14px; margin: 28px 0 8px; color: #fff; font-weight: 600; }
+  h2 span { color: #9a9a9a; font-weight: 400; }
+  table.rules { width: 800px; border-collapse: collapse; margin: 4px 0 8px; font-size: 13px; }
+  table.rules caption { text-align: left; color: #fff; font-weight: 600; font-size: 14px; padding: 12px 0 6px; }
+  table.rules th, table.rules td { border: 1px solid #555; padding: 4px 8px; text-align: left; vertical-align: top; }
+  table.rules th { color: #fff; font-weight: 600; }
+  .frame { width: 800px; height: 480px; background: #000; outline: 1px solid #555; overflow: hidden; }
+  .frame svg { display: block; width: 800px; height: 480px; }
+
+  /* dashboard styles: five colours only */
+  svg text { font-family: "Barlow Condensed", "DIN Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+             font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.5px; }
+  svg text.jp, svg tspan.jp { font-family: "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", "Songti SC", serif;
+             font-weight: 900; letter-spacing: 0; }
+  .o { fill: #FF8800; }  .r { fill: #FF2200; }  .g { fill: #3CFF6E; }  .w { fill: #F0EAD6; }  .k { fill: #000000; }
+  .so { stroke: #FF8800; } .sr { stroke: #FF2200; } .sg { stroke: #3CFF6E; } .sw { stroke: #F0EAD6; }
+  .nf { fill: none; }
+  rect, line { shape-rendering: crispEdges; }
+  @keyframes blink { 50% { visibility: hidden; } }
+  .blink { animation: blink 1s steps(1, end) infinite; }
+  .blink-fast { animation: blink 0.5s steps(1, end) infinite; }
+</style>
+</head>
+<body>
+
+<h1>ESTIMA // SYSTEM &mdash; UI mock-up v2</h1>
+<p class="note">Twelve screens for the 5-inch 800&times;480 display, shown at actual pixel size: the four from v1 plus every warning state. Five flat colours on black; every shape is something LVGL can draw on an ESP32-S3. Only the normal driving screen is animated (made-up values); the warning screens are still frames with their blinking parts.</p>
+
+<table class="rules">
+  <caption>Warning rules</caption>
+  <tr><th>Priority</th><th>State</th><th>Trigger</th><th>Level</th><th>How it shows</th><th>Sound</th></tr>
+  <tr><td>1</td><td>Coolant alarm</td><td>Coolant 110 &#176;C or more</td><td>Alarm</td><td>Full screen, red (screen 4)</td><td>Yes, repeats until it clears</td></tr>
+  <tr><td>2</td><td>Over-voltage</td><td>Battery above 15.0 V</td><td>Alarm</td><td>Red band (screen 8)</td><td>Yes, once</td></tr>
+  <tr><td>3</td><td>Over-rev</td><td>RPM above 6000</td><td>Alarm</td><td>Red band (screen 10)</td><td>Yes, while above 6000</td></tr>
+  <tr><td>4</td><td>Link lost</td><td>No data from the OBD adapter (suggested: 3 s)</td><td>Caution</td><td>Orange band, values dashed (screen 11)</td><td>Yes, once</td></tr>
+  <tr><td>5</td><td>Coolant caution</td><td>Coolant 105 to 109 &#176;C</td><td>Caution</td><td>Orange band (screen 3)</td><td>Yes, once</td></tr>
+  <tr><td>6</td><td>Charging fault</td><td>RPM above 500 and battery under 13.2 V</td><td>Caution</td><td>Orange band (screen 7)</td><td>Yes, once</td></tr>
+  <tr><td>7</td><td>Low battery, engine off</td><td>RPM 0 and battery under 11.8 V</td><td>Caution</td><td>Full screen, orange (screen 6)</td><td>Yes, once</td></tr>
+  <tr><td>8</td><td>Check engine</td><td>Car reports one or more stored fault codes</td><td>Caution</td><td>Full screen, orange (screen 9)</td><td>Yes, once per new code</td></tr>
+  <tr><td>9</td><td>Sensor fault</td><td>One value missing or implausible</td><td>Caution</td><td>Orange band, &ldquo;---&rdquo; in that tile (screen 12)</td><td>No</td></tr>
+  <tr><td>10</td><td>Engine cold</td><td>Coolant under 60 &#176;C after start</td><td>Info</td><td>Header and status text only (screen 5)</td><td>No</td></tr>
+</table>
+<p class="note">When several fire at once the lowest priority number takes the screen: alarm &gt; caution &gt; info. While the link is lost the other states cannot be judged, because their values are stale. The 3 s link time-out, the sound choices and the order inside each level are proposals to confirm.</p>
+
+<!-- ============================ 1. BOOT ============================ -->
+<h2>1. Startup / boot sequence <span>&mdash; static frame, about two-thirds through</span></h2>
+<div class="frame">
+<svg id="s1" viewBox="0 0 800 480" width="800" height="480" xmlns="http://www.w3.org/2000/svg">
+  <rect width="800" height="480" class="k"/>
+  <text x="16" y="28" font-size="22" class="o">STARTUP SEQUENCE // <tspan class="jp" font-size="18">起動</tspan></text>
+  <text x="784" y="28" font-size="22" text-anchor="end" class="o">VER 0.2</text>
+  <line x1="16" y1="40" x2="784" y2="40" class="so" stroke-width="1"/>
+
+  <text x="16" y="108" font-size="64" font-weight="700" class="w">ESTIMA // SYSTEM</text>
+  <text x="16" y="138" font-size="20" class="o">ACR30W ENGINE MONITOR // 2AZ-FE</text>
+
+  <g font-size="20">
+    <text x="16" y="182" class="o">DISPLAY 800 &#215; 480</text>            <text x="400" y="182" text-anchor="end" class="g">OK</text>
+    <text x="16" y="210" class="o">K-LINE 5-BAUD INIT // ADDR 13</text>     <text x="400" y="210" text-anchor="end" class="g">OK</text>
+    <text x="16" y="238" class="o">ECU LINK // HDR 81 13 F1</text>          <text x="400" y="238" text-anchor="end" class="g">OK</text>
+    <text x="16" y="266" class="o">COOLANT TEMP // PID 05</text>            <text x="400" y="266" text-anchor="end" class="g">OK</text>
+    <text x="16" y="294" class="o">ENGINE SPEED // PID 0C</text>            <text x="400" y="294" text-anchor="end" class="g">OK</text>
+    <text x="16" y="322" class="w">VEHICLE SPEED // PID 0D</text>           <text x="400" y="322" text-anchor="end" class="w blink">WAIT</text>
+    <text x="16" y="350" class="o">BATTERY VOLTAGE // ATRV</text>           <text x="400" y="350" text-anchor="end" class="o">- -</text>
+  </g>
+
+  <text x="16" y="388" font-size="20" class="o">ACTIVATION // <tspan class="jp" font-size="16">起動中</tspan></text>
+  <text x="400" y="388" font-size="20" text-anchor="end" class="w">71 %</text>
+  <g id="s1-prog"></g>
+
+  <g id="s1-hex"></g>
+  <text x="612" y="416" font-size="18" text-anchor="middle" class="o">SUBSYSTEM CHECK // 5 OF 7</text>
+
+  <line x1="16" y1="436" x2="784" y2="436" class="so" stroke-width="1"/>
+  <rect x="16" y="452" width="12" height="12" class="o blink"/>
+  <text x="38" y="464" font-size="20" class="o">STATUS: WAITING FOR ECU DATA // <tspan class="jp" font-size="16">接続中</tspan></text>
+  <text x="784" y="464" font-size="20" text-anchor="end" class="o">T+ 00:00:04</text>
+</svg>
+</div>
+
+<!-- ============================ 2. NORMAL ============================ -->
+<h2>2. Normal driving <span>&mdash; animated</span></h2>
+<div class="frame"><svg id="s2" viewBox="0 0 800 480" width="800" height="480" xmlns="http://www.w3.org/2000/svg"></svg></div>
+
+<!-- ============================ 3. COOLANT CAUTION ============================ -->
+<h2>3. Coolant caution, 105 &#176;C <span>&mdash; CAUTION: orange band over the normal screen (status square blinks)</span></h2>
+<div class="frame"><svg id="s3" viewBox="0 0 800 480" width="800" height="480" xmlns="http://www.w3.org/2000/svg"></svg></div>
+
+<!-- ============================ 4. COOLANT ALARM ============================ -->
+<h2>4. Coolant alarm, 110 &#176;C <span>&mdash; ALARM: full-screen alert (stripes and heading blink)</span></h2>
+<div class="frame">
+<svg id="s4" viewBox="0 0 800 480" width="800" height="480" xmlns="http://www.w3.org/2000/svg">
+  <rect width="800" height="480" class="k"/>
+  <g id="s4-stripes" class="blink"></g>
+
+  <text x="177" y="76" font-size="44" font-weight="700" text-anchor="middle" class="w blink-fast">EMERGENCY</text>
+  <line x1="24" y1="92" x2="330" y2="92" class="sr" stroke-width="3"/>
+  <text x="24" y="126" font-size="24" class="r"><tspan class="jp" font-size="20">冷却水温</tspan><tspan dx="8">COOLANT OVERHEAT</tspan></text>
+  <text x="252" y="266" font-size="156" font-weight="700" text-anchor="end" class="w">112</text>
+  <text x="262" y="266" font-size="44" class="w">&#176;C</text>
+  <line x1="24" y1="290" x2="330" y2="290" class="sr" stroke-width="3"/>
+  <text x="24" y="322" font-size="22" class="r">LIMIT 110 &#176;C EXCEEDED // <tspan class="jp" font-size="18">過熱</tspan></text>
+  <text x="24" y="350" font-size="22" class="w">REDUCE LOAD // STOP WHEN SAFE</text>
+  <g id="s4-cbar"></g>
+  <line x1="292" y1="362" x2="292" y2="390" class="sw" stroke-width="2"/>
+  <text x="24" y="406" font-size="14" class="r">40</text>
+  <text x="298" y="406" font-size="14" text-anchor="end" class="w">110</text>
+  <text x="330" y="406" font-size="14" text-anchor="end" class="r">120</text>
+  <text x="24" y="436" font-size="20" class="w" style="white-space:pre">64 KM/H     2150 RPM     13.9 V</text>
+
+  <text x="572" y="222" font-size="190" text-anchor="middle" class="w jp">非常</text>
+  <text x="572" y="418" font-size="190" text-anchor="middle" class="w jp">事態</text>
+</svg>
+</div>
+
+<!-- ============================ 5. ENGINE COLD ============================ -->
+<h2>5. Engine cold, under 60 &#176;C <span>&mdash; INFO: gentle text change, off-white marker on the RPM strip at 3000</span></h2>
+<div class="frame"><svg id="s5" viewBox="0 0 800 480" width="800" height="480" xmlns="http://www.w3.org/2000/svg"></svg></div>
+
+<!-- ============================ 6. LOW BATTERY ============================ -->
+<h2>6. Low battery, engine off, under 11.8 V <span>&mdash; CAUTION: full screen (hexagon and status square blink)</span></h2>
+<div class="frame">
+<svg id="s6" viewBox="0 0 800 480" width="800" height="480" xmlns="http://www.w3.org/2000/svg">
+  <rect width="800" height="480" class="k"/>
+  <rect x="0" y="0" width="800" height="44" class="o"/>
+  <text x="16" y="32" font-size="28" font-weight="700" class="k">CAUTION // <tspan class="jp" font-size="22">注意</tspan></text>
+  <text x="784" y="32" font-size="28" font-weight="700" text-anchor="end" class="k">ESTIMA // SYSTEM</text>
+
+  <g class="blink">
+    <polygon id="s6-hex" class="nf so" stroke-width="6" stroke-linejoin="miter"/>
+    <text x="120" y="282" font-size="130" font-weight="700" text-anchor="middle" class="o">!</text>
+  </g>
+  <text x="120" y="372" font-size="32" text-anchor="middle" class="o jp">電圧低下</text>
+  <text x="120" y="402" font-size="22" text-anchor="middle" class="o">VOLTAGE LOW</text>
+
+  <text x="240" y="100" font-size="36" font-weight="700" class="r">BATTERY VOLTAGE LOW</text>
+  <line x1="240" y1="114" x2="776" y2="114" class="sr" stroke-width="3"/>
+  <text x="610" y="272" font-size="176" font-weight="700" text-anchor="end" class="w">11.6</text>
+  <text x="624" y="272" font-size="64" class="w">V</text>
+  <g id="s6-vbar"></g>
+  <line x1="401" y1="292" x2="401" y2="336" class="sw" stroke-width="2"/>
+  <text x="240" y="354" font-size="16" class="o">10</text>
+  <text x="401" y="354" font-size="16" text-anchor="middle" class="w">MIN 11.8</text>
+  <text x="776" y="354" font-size="16" text-anchor="end" class="o">16</text>
+  <text x="240" y="390" font-size="22" class="w">ENGINE OFF // START ENGINE OR SWITCH OFF LOADS</text>
+  <text x="240" y="418" font-size="20" class="o" style="white-space:pre">COOLANT 41 &#176;C     0 RPM     0 KM/H</text>
+
+  <line x1="16" y1="436" x2="784" y2="436" class="sr" stroke-width="1"/>
+  <rect x="16" y="452" width="12" height="12" class="r blink"/>
+  <text x="38" y="464" font-size="20" class="r">STATUS: LOW VOLTAGE // 11.6 V BELOW 11.8 V</text>
+  <text x="784" y="464" font-size="20" text-anchor="end" class="o">T+ 00:00:41</text>
+</svg>
+</div>
+
+<!-- ============================ 7. CHARGING FAULT ============================ -->
+<h2>7. Charging fault, engine running but under 13.2 V <span>&mdash; CAUTION: orange band over the normal screen</span></h2>
+<div class="frame"><svg id="s7" viewBox="0 0 800 480" width="800" height="480" xmlns="http://www.w3.org/2000/svg"></svg></div>
+
+<!-- ============================ 8. OVER-VOLTAGE ============================ -->
+<h2>8. Over-voltage, above 15.0 V <span>&mdash; ALARM: red band over the normal screen</span></h2>
+<div class="frame"><svg id="s8" viewBox="0 0 800 480" width="800" height="480" xmlns="http://www.w3.org/2000/svg"></svg></div>
+
+<!-- ============================ 9. CHECK ENGINE ============================ -->
+<h2>9. Check engine, stored fault codes <span>&mdash; CAUTION: full screen, one code at a time (count hexagon blinks)</span></h2>
+<div class="frame">
+<svg id="s9" viewBox="0 0 800 480" width="800" height="480" xmlns="http://www.w3.org/2000/svg">
+  <rect width="800" height="480" class="k"/>
+  <rect x="0" y="0" width="800" height="44" class="o"/>
+  <text x="16" y="32" font-size="28" font-weight="700" class="k">CAUTION // <tspan class="jp" font-size="22">注意</tspan></text>
+  <text x="784" y="32" font-size="28" font-weight="700" text-anchor="end" class="k">ESTIMA // SYSTEM</text>
+
+  <g class="blink">
+    <polygon id="s9-hex" class="nf so" stroke-width="6" stroke-linejoin="miter"/>
+    <text x="120" y="282" font-size="130" font-weight="700" text-anchor="middle" class="o">2</text>
+  </g>
+  <text x="120" y="372" font-size="32" text-anchor="middle" class="o jp">故障記録</text>
+  <text x="120" y="402" font-size="22" text-anchor="middle" class="o">FAULT CODES</text>
+
+  <text x="240" y="100" font-size="36" font-weight="700" class="r">CHECK ENGINE // 2 CODES STORED</text>
+  <line x1="240" y1="114" x2="776" y2="114" class="sr" stroke-width="3"/>
+  <text x="240" y="262" font-size="160" font-weight="700" class="w">P0155</text>
+  <text x="776" y="176" font-size="30" text-anchor="end" class="o">CODE 1 OF 2</text>
+  <text x="776" y="226" font-size="30" text-anchor="end" class="o">NEXT</text>
+  <text x="776" y="262" font-size="36" text-anchor="end" class="o">P0171</text>
+
+  <text x="240" y="300" font-size="18" class="o">MEANING // <tspan class="jp" font-size="15">内容</tspan></text>
+  <rect x="240.5" y="308.5" width="535" height="50" class="nf so" stroke-width="1"/>
+  <text x="254" y="343" font-size="28" class="w">OXYGEN SENSOR HEATER // BANK 2 SENSOR 1</text>
+  <text x="240" y="390" font-size="22" class="w">SAFE TO DRIVE // HAVE IT CHECKED SOON</text>
+  <text x="240" y="418" font-size="20" class="o" style="white-space:pre">64 KM/H     2150 RPM     92 &#176;C     14.1 V</text>
+
+  <line x1="16" y1="436" x2="784" y2="436" class="so" stroke-width="1"/>
+  <rect x="16" y="452" width="12" height="12" class="o blink"/>
+  <text x="38" y="464" font-size="20" class="o">STATUS: CHECK ENGINE // 2 FAULT CODES // <tspan class="jp" font-size="16">故障記録</tspan></text>
+  <text x="784" y="464" font-size="20" text-anchor="end" class="o">T+ 00:14:32</text>
+</svg>
+</div>
+
+<!-- ============================ 10. OVER-REV ============================ -->
+<h2>10. Over-rev, above 6000 r/min <span>&mdash; ALARM: red band over the normal screen (red RPM segments blink)</span></h2>
+<div class="frame"><svg id="s10" viewBox="0 0 800 480" width="800" height="480" xmlns="http://www.w3.org/2000/svg"></svg></div>
+
+<!-- ============================ 11. LINK LOST ============================ -->
+<h2>11. Link lost, no data from the OBD adapter <span>&mdash; CAUTION: last-known values held and dashed, reconnecting squares blink in turn</span></h2>
+<div class="frame"><svg id="s11" viewBox="0 0 800 480" width="800" height="480" xmlns="http://www.w3.org/2000/svg"></svg></div>
+
+<!-- ============================ 12. SENSOR FAULT ============================ -->
+<h2>12. Sensor fault, one value missing or implausible <span>&mdash; CAUTION: &ldquo;---&rdquo; in that tile only (here: coolant)</span></h2>
+<div class="frame"><svg id="s12" viewBox="0 0 800 480" width="800" height="480" xmlns="http://www.w3.org/2000/svg"></svg></div>
+
+<script>
+(function () {
+  'use strict';
+  var NS = 'http://www.w3.org/2000/svg';
+  var C = { o: '#FF8800', r: '#FF2200', g: '#3CFF6E', w: '#F0EAD6', k: '#000000' };
+  function $(id) { return document.getElementById(id); }
+  function el(parent, name, attrs) {
+    var e = document.createElementNS(NS, name);
+    for (var k in attrs) { e.setAttribute(k, attrs[k]); }
+    parent.appendChild(e);
+    return e;
+  }
+
+  // Segmented bar (lv_bar / row of lv_obj). Unlit = 1 px outline, lit = flat fill.
+  function segBar(id, x, y, w, h, n, gap, colourOf) {
+    var g = $(id), sw = (w - gap * (n - 1)) / n, segs = [];
+    for (var i = 0; i < n; i++) {
+      var x0 = Math.round(x + i * (sw + gap)), x1 = Math.round(x + i * (sw + gap) + sw);
+      var c = colourOf ? colourOf(i) : C.o;
+      var r = el(g, 'rect', { x: x0 + 0.5, y: y + 0.5, width: x1 - x0 - 1, height: h - 1,
+                              stroke: c, 'stroke-width': 1, fill: 'none' });
+      segs.push({ node: r, c: c });
+    }
+    return { segs: segs, set: function (lit) {
+      for (var j = 0; j < n; j++) { segs[j].node.setAttribute('fill', j < lit ? segs[j].c : 'none'); }
+    } };
+  }
+
+  // Arc path (lv_arc). Angles in degrees, 0 = 3 o'clock, clockwise, like LVGL.
+  function pt(cx, cy, r, deg) {
+    var a = deg * Math.PI / 180;
+    return (cx + r * Math.cos(a)).toFixed(2) + ' ' + (cy + r * Math.sin(a)).toFixed(2);
+  }
+  function arc(cx, cy, r, a0, a1) {
+    if (a1 - a0 < 0.5) { return ''; }
+    return 'M' + pt(cx, cy, r, a0) + ' A' + r + ' ' + r + ' 0 ' + (a1 - a0 > 180 ? 1 : 0) + ' 1 ' + pt(cx, cy, r, a1);
+  }
+
+  // Hexagon outline, pointy top (lv_line closed polyline).
+  function hexPoints(cx, cy, r) {
+    var p = [];
+    for (var k = 0; k < 6; k++) { p.push(pt(cx, cy, r, 60 * k - 90).replace(' ', ',')); }
+    return p.join(' ');
+  }
+
+  // Hazard stripes (thick lv_line diagonals clipped by their parent lv_obj).
+  function stripes(g, id, x, y, w, h, colour, pitch) {
+    var cp = el(g, 'clipPath', { id: id });
+    el(cp, 'rect', { x: x, y: y, width: w, height: h });
+    var grp = el(g, 'g', { 'clip-path': 'url(#' + id + ')' });
+    for (var sx = x - h; sx < x + w; sx += pitch) {
+      el(grp, 'polygon', { fill: colour,
+        points: [sx, y + h, sx + pitch / 2, y + h, sx + pitch / 2 + h, y, sx + h, y].join(' ') });
+    }
+  }
+
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function jp(s, size) { return '<tspan class="jp" font-size="' + (size || 18) + '">' + s + '</tspan>'; }
+
+  /* ---------- screen 1: boot ---------- */
+  segBar('s1-prog', 16, 396, 384, 20, 24, 4).set(17);
+  (function () {
+    var g = $('s1-hex'), R = 56, cx = 612, cy = 236, dx = 97, dy = 84;
+    var cells = [
+      ['DISP', 'OK', cx - dx / 2, cy - dy], ['K-LINE', 'OK', cx + dx / 2, cy - dy],
+      ['TEMP', 'OK', cx - dx, cy], ['ECU', 'OK', cx, cy], ['RPM', 'OK', cx + dx, cy],
+      ['SPEED', 'WAIT', cx - dx / 2, cy + dy], ['VOLT', '- -', cx + dx / 2, cy + dy]
+    ];
+    cells.forEach(function (c) {
+      var ok = c[1] === 'OK', wait = c[1] === 'WAIT';
+      var col = ok ? C.g : wait ? C.w : C.o;
+      var grp = el(g, 'g', wait ? { 'class': 'blink' } : {});
+      el(grp, 'polygon', { points: hexPoints(c[2], c[3], R - 5), fill: 'none', stroke: col,
+                           'stroke-width': ok || wait ? 3 : 1 });
+      var t = el(grp, 'text', { x: c[2], y: c[3] + 2, 'font-size': 22, 'text-anchor': 'middle', fill: col });
+      t.textContent = c[0];
+      var s = el(grp, 'text', { x: c[2], y: c[3] + 24, 'font-size': 16, 'text-anchor': 'middle', fill: col });
+      s.textContent = c[1];
+    });
+  })();
+
+  /* ---------- the normal driving layout, shared by screens 2, 3, 5, 7, 8, 10, 11, 12 ----------
+     Same geometry as v1 screen 2. A warning changes only: the header line (text, or a solid band),
+     the colour of one tile's digits, that tile's two caption lines, and the status line.            */
+  var CX = 136, CY = 268, CR = 96, A0 = 135, SWEEP = 270, T_MIN = 40, T_MAX = 120, RPM_N = 35, VOLT_N = 24;
+  function tempAngle(t) { return A0 + SWEEP * (clamp(t, T_MIN, T_MAX) - T_MIN) / (T_MAX - T_MIN); }
+
+  function normalScreen(id, o) {
+    var svg = $(id), p = id + '-', dash = o.stale ? ' stroke-dasharray="8 6"' : '', h = '';
+    var cSub = o.cSub || [['NORMAL 85 - 95 &#176;C', 'g'], ['CAUTION 105 // ALARM 110', 'r']];
+    var vSub = o.vSub || [['CHARGING OK', 'g'], ['K-LINE 9600 BAUD', 'o']];
+    var st = o.status || { cls: 'g', html: 'STATUS: ALL SYSTEMS NOMINAL // ' + jp('全系統正常', 16) };
+    var stroke = { g: 'sg', o: 'so', r: 'sr', w: 'sw' }[st.cls];
+
+    h += '<rect width="800" height="480" class="k"/>';
+    if (o.band) {            // solid band: orange = caution, red = alarm; black text
+      h += '<rect x="0" y="0" width="800" height="36" class="' + (o.band.level === 'alarm' ? 'r' : 'o') + '"/>' +
+           '<text x="16" y="27" font-size="26" font-weight="700" class="k">' + o.band.html + '</text>';
+    } else {
+      h += '<text x="16" y="28" font-size="22" class="o">' +
+           (o.header || 'SYSTEM STATUS: NORMAL OPERATION // ' + jp('通常運転')) + '</text>' +
+           '<text x="784" y="28" font-size="22" text-anchor="end" class="w">ESTIMA // SYSTEM</text>';
+    }
+
+    // RPM strip: 35 segments of 200 r/min, red from 5800
+    h += '<g id="' + p + 'rpmbar"></g><g id="' + p + 'rpmscale" font-size="14"></g>';
+    if (o.rpmMark) {
+      var mx = Math.round(16 + 768 * o.rpmMark / 7000);
+      h += '<line x1="' + mx + '" y1="36" x2="' + mx + '" y2="72" class="sw" stroke-width="2"/>';
+    }
+    h += '<line x1="16" y1="96" x2="784" y2="96" class="so" stroke-width="1"' + dash + '/>';
+
+    // left: coolant arc gauge, 40..120 C; outer zone orange 105..110, red 110..120
+    h += '<text x="16" y="124" font-size="22" class="o">COOLANT <tspan class="jp" font-size="18" dx="6">冷却水温</tspan></text>' +
+         '<path id="' + p + 'ctrack" class="nf so" stroke-width="2"/>' +
+         '<path id="' + p + 'czone1" class="nf so" stroke-width="4"/>' +
+         '<path id="' + p + 'czone2" class="nf sr" stroke-width="4"/>' +
+         '<path id="' + p + 'cval" class="nf so" stroke-width="14"/>' +
+         '<text id="' + p + 'cnum" x="136" y="298" font-size="92" text-anchor="middle" class="' + (o.cCls || 'o') + '"></text>' +
+         '<text x="136" y="346" font-size="24" text-anchor="middle" class="o">&#176;C</text>' +
+         '<text x="50" y="364" font-size="14" text-anchor="middle" class="o">40</text>' +
+         '<text x="222" y="364" font-size="14" text-anchor="middle" class="r">120</text>' +
+         '<text x="16" y="398" font-size="18" class="' + cSub[0][1] + '">' + cSub[0][0] + '</text>' +
+         '<text x="16" y="420" font-size="18" class="' + cSub[1][1] + '">' + cSub[1][0] + '</text>';
+
+    // centre: speed frame
+    h += '<rect x="276.5" y="108.5" width="247" height="316" class="nf so" stroke-width="1"' + dash + '/>' +
+         '<g class="nf so" stroke-width="3">' +
+         '<polyline points="270,122 270,102 290,102"/><polyline points="510,102 530,102 530,122"/>' +
+         '<polyline points="270,410 270,430 290,430"/><polyline points="510,430 530,430 530,410"/></g>' +
+         '<text x="290" y="136" font-size="20" class="o">' + (o.stale ? 'LAST KNOWN SPEED' : 'CURRENT SPEED') + '</text>' +
+         '<text x="290" y="160" font-size="18" class="o jp">速度</text>' +
+         '<text id="' + p + 'spd" x="400" y="332" font-size="168" text-anchor="middle" class="' + (o.stale ? 'o' : 'w') + '"></text>' +
+         '<text x="400" y="372" font-size="26" text-anchor="middle" class="' + (o.stale ? 'o' : 'w') + '">km/h</text>' +
+         '<text x="290" y="412" font-size="16" class="o">ESTIMA ACR30W</text>' +
+         '<text x="510" y="412" font-size="16" text-anchor="end" class="o">2AZ-FE</text>';
+
+    // right: RPM digits + battery
+    h += '<text x="544" y="124" font-size="22" class="o">ENGINE <tspan class="jp" font-size="18" dx="6">回転数</tspan></text>' +
+         '<text id="' + p + 'rpm" x="724" y="194" font-size="72" text-anchor="end" class="' + (o.rCls || 'o') + '"></text>' +
+         '<text x="732" y="194" font-size="20" class="o">r/min</text>' +
+         '<line x1="544" y1="214" x2="784" y2="214" class="so" stroke-width="1"' + dash + '/>' +
+         '<text x="544" y="244" font-size="22" class="o">BATTERY <tspan class="jp" font-size="18" dx="6">電圧</tspan></text>' +
+         '<text id="' + p + 'volt" x="724" y="314" font-size="72" text-anchor="end" class="' + (o.vCls || 'o') + '"></text>' +
+         '<text x="732" y="314" font-size="28" class="o">V</text>' +
+         '<g id="' + p + 'vbar"></g>' +
+         '<line x1="616" y1="326" x2="616" y2="354" class="sr" stroke-width="2"/>' +
+         '<line x1="744" y1="326" x2="744" y2="354" class="sr" stroke-width="2"/>' +
+         '<text x="544" y="370" font-size="14" class="o">10</text>' +
+         '<text x="616" y="370" font-size="14" text-anchor="middle" class="r">11.8</text>' +
+         '<text x="744" y="370" font-size="14" text-anchor="middle" class="r">15</text>' +
+         '<text x="784" y="370" font-size="14" text-anchor="end" class="o">16</text>' +
+         '<text x="544" y="398" font-size="18" class="' + vSub[0][1] + '">' + vSub[0][0] + '</text>' +
+         '<text x="544" y="420" font-size="18" class="' + vSub[1][1] + '">' + vSub[1][0] + '</text>';
+
+    if (o.stale) {           // dashed underline marks each held (last-known) value
+      h += '<g class="so" stroke-width="3" stroke-dasharray="8 6">' +
+           '<line x1="76" y1="312" x2="196" y2="312"/><line x1="320" y1="346" x2="480" y2="346"/>' +
+           '<line x1="604" y1="204" x2="724" y2="204"/><line x1="604" y1="322" x2="724" y2="322"/></g>';
+    }
+
+    // status line
+    h += '<line x1="16" y1="436" x2="784" y2="436" class="' + stroke + '" stroke-width="1"/>';
+    var tx = 38;
+    if (o.reconnect) {       // five squares blinking in turn = "reconnecting"
+      for (var q = 0; q < 5; q++) {
+        h += '<rect x="' + (16 + q * 18) + '" y="452" width="12" height="12" class="' + st.cls +
+             ' blink" style="animation-delay:' + (-1 + q * 0.2).toFixed(1) + 's"/>';
+      }
+      tx = 112;
+    } else {
+      h += '<rect x="16" y="452" width="12" height="12" class="' + st.cls + ' blink"/>';
+    }
+    h += '<text x="' + tx + '" y="464" font-size="20" class="' + st.cls + '">' + st.html + '</text>' +
+         '<text id="' + p + 'time" x="784" y="464" font-size="20" text-anchor="end" class="o">' + (o.time || '') + '</text>';
+    svg.innerHTML = h;
+
+    var rpmBar = segBar(p + 'rpmbar', 16, 40, 768, 28, RPM_N, 4,
+        function (i) { return i * 200 >= 5800 ? C.r : C.o; });
+    var g = $(p + 'rpmscale');
+    for (var k = 0; k <= 7; k++) {
+      var x = 16 + 768 * k / 7, lx = Math.round(x) + (k === 7 ? -1 : k === 0 ? 1 : 0);
+      el(g, 'line', { x1: lx, y1: 71, x2: lx, y2: 77, stroke: k >= 6 ? C.r : C.o, 'stroke-width': 2 });
+      var t = el(g, 'text', { x: k === 0 ? 22 : k === 7 ? 778 : x + 6, y: 90,
+                              'text-anchor': k === 7 ? 'end' : 'start', fill: k >= 6 ? C.r : C.o });
+      t.textContent = k === 7 ? '7 x1000 r/min' : String(k);
+    }
+    var voltBar = segBar(p + 'vbar', 544, 330, 240, 18, VOLT_N, 3);
+    $(p + 'ctrack').setAttribute('d', arc(CX, CY, CR, A0, A0 + SWEEP));
+    $(p + 'czone1').setAttribute('d', arc(CX, CY, CR + 12, tempAngle(105), tempAngle(110)));
+    $(p + 'czone2').setAttribute('d', arc(CX, CY, CR + 12, tempAngle(110), A0 + SWEEP));
+
+    function draw(v) {       // a null value = sensor fault: "---" and an empty gauge for that tile only
+      var lit = v.rpm == null || o.stale ? 0 : Math.round(clamp(v.rpm, 0, 7000) / 200);
+      rpmBar.set(lit);
+      if (o.rpmBlink) {
+        rpmBar.segs.forEach(function (s, i) { if (i < lit && i * 200 >= 5800) { s.node.setAttribute('class', 'blink-fast'); } });
+      }
+      $(p + 'rpm').textContent = v.rpm == null ? '---' : String(Math.round(v.rpm / 10) * 10);
+      $(p + 'spd').textContent = v.speed == null ? '---' : String(Math.round(v.speed));
+      $(p + 'cnum').textContent = v.coolant == null ? '---' : String(Math.round(v.coolant));
+      $(p + 'cval').setAttribute('d', v.coolant == null || o.stale ? '' : arc(CX, CY, CR, A0, tempAngle(v.coolant)));
+      $(p + 'volt').textContent = v.volt == null ? '---' : v.volt.toFixed(1);
+      voltBar.set(v.volt == null || o.stale ? 0 : Math.round(clamp((v.volt - 10) / 6, 0, 1) * VOLT_N));
+      if (v.t != null) {
+        var s = 872 + Math.floor(v.t);
+        $(p + 'time').textContent = 'T+ ' + pad2(Math.floor(s / 3600)) + ':' + pad2(Math.floor(s / 60) % 60) + ':' + pad2(s % 60);
+      }
+    }
+    if (o.v) { draw(o.v); }
+    return draw;
+  }
+
+  /* ---------- screen 2: normal (animated) ---------- */
+  function sample(t) {
+    var speed = 62 + 13 * Math.sin(t / 7) + 4 * Math.sin(t / 2.3);
+    return {
+      t: t,
+      speed: speed,
+      rpm: 1150 + speed * 17 + 140 * Math.sin(t / 1.3) + 60 * Math.sin(t / 0.37),
+      coolant: 91 + 2.4 * Math.sin(t / 11),
+      volt: 14.1 + 0.14 * Math.sin(t / 5) + 0.04 * Math.sin(t / 0.9)
+    };
+  }
+  var drawNormal = normalScreen('s2', {});
+  drawNormal(sample(0));
+  // 5 updates a second: about what the slow K-line link will really deliver.
+  var t0 = Date.now();
+  setInterval(function () { drawNormal(sample((Date.now() - t0) / 1000)); }, 200);
+
+  /* ---------- screen 3: coolant caution (105 C) ---------- */
+  normalScreen('s3', {
+    band: { level: 'caution', html: 'CAUTION // ' + jp('注意', 20) + ' // COOLANT HIGH 106 &#176;C // ' + jp('水温上昇', 20) },
+    v: { rpm: 2380, speed: 71, coolant: 106, volt: 14.0 }, cCls: 'w',
+    cSub: [['OVER 105 &#176;C // EASE OFF', 'w'], ['ALARM AT 110 &#176;C', 'r']],
+    status: { cls: 'o', html: 'STATUS: COOLANT HIGH // REDUCE LOAD // ' + jp('水温上昇', 16) },
+    time: 'T+ 00:41:07'
+  });
+
+  /* ---------- screen 4: coolant alarm (110 C) ---------- */
+  stripes($('s4-stripes'), 's4-clip-top', 0, 0, 800, 28, C.r, 56);
+  stripes($('s4-stripes'), 's4-clip-bot', 0, 452, 800, 28, C.r, 56);
+  segBar('s4-cbar', 24, 366, 306, 20, 20, 3, function () { return C.r; }).set(18);
+
+  /* ---------- screen 5: engine cold ---------- */
+  normalScreen('s5', {
+    header: 'SYSTEM STATUS: ENGINE COLD // ' + jp('暖機中'),
+    v: { rpm: 1480, speed: 22, coolant: 48, volt: 14.3 }, rpmMark: 3000,
+    cSub: [['COLD // UNDER 60 &#176;C', 'w'], ['KEEP REVS UNDER 3000', 'w']],
+    status: { cls: 'w', html: 'STATUS: WARMING UP // KEEP REVS LOW // ' + jp('暖機中', 16) },
+    time: 'T+ 00:01:26'
+  });
+
+  /* ---------- screen 6: low battery, engine off ---------- */
+  $('s6-hex').setAttribute('points', hexPoints(120, 236, 84));
+  segBar('s6-vbar', 240, 300, 536, 28, 24, 4, function (i) { return i < 7 ? C.r : C.o; }).set(6);
+
+  /* ---------- screen 7: charging fault ---------- */
+  normalScreen('s7', {
+    band: { level: 'caution', html: 'CAUTION // ' + jp('注意', 20) + ' // ALTERNATOR NOT CHARGING // ' + jp('充電異常', 20) },
+    v: { rpm: 2150, speed: 64, coolant: 92, volt: 12.3 }, vCls: 'w',
+    vSub: [['NOT CHARGING // UNDER 13.2 V', 'r'], ['RUNNING ON BATTERY ONLY', 'w']],
+    status: { cls: 'o', html: 'STATUS: CHARGING FAULT // SWITCH OFF LOADS // ' + jp('充電異常', 16) },
+    time: 'T+ 00:14:32'
+  });
+
+  /* ---------- screen 8: over-voltage ---------- */
+  normalScreen('s8', {
+    band: { level: 'alarm', html: 'WARNING // ' + jp('警告', 20) + ' // OVER-VOLTAGE 15.4 V // ' + jp('過電圧', 20) },
+    v: { rpm: 2150, speed: 64, coolant: 92, volt: 15.4 }, vCls: 'w',
+    vSub: [['OVER 15.0 V // REGULATOR FAULT', 'r'], ['HAVE IT CHECKED NOW', 'w']],
+    status: { cls: 'r', html: 'STATUS: OVER-VOLTAGE // 15.4 V ABOVE 15.0 V // ' + jp('過電圧', 16) },
+    time: 'T+ 00:14:32'
+  });
+
+  /* ---------- screen 9: check engine ---------- */
+  $('s9-hex').setAttribute('points', hexPoints(120, 236, 84));
+
+  /* ---------- screen 10: over-rev ---------- */
+  normalScreen('s10', {
+    band: { level: 'alarm', html: 'WARNING // ' + jp('警告', 20) + ' // OVER-REV // EASE OFF // ' + jp('過回転', 20) },
+    v: { rpm: 6240, speed: 88, coolant: 94, volt: 14.2 }, rCls: 'w', rpmBlink: true,
+    status: { cls: 'r', html: 'STATUS: OVER-REV // 6240 ABOVE 6000 r/min // ' + jp('過回転', 16) },
+    time: 'T+ 00:22:10'
+  });
+
+  /* ---------- screen 11: link lost ---------- */
+  normalScreen('s11', {
+    band: { level: 'caution', html: 'CAUTION // ' + jp('注意', 20) + ' // LINK LOST // NO DATA // ' + jp('通信断', 20) },
+    v: { rpm: 2150, speed: 64, coolant: 92, volt: 14.1 }, stale: true, reconnect: true,
+    cSub: [['LAST KNOWN VALUE', 'o'], ['NO DATA FOR 00:12', 'o']],
+    vSub: [['LAST KNOWN VALUE', 'o'], ['OBD ADAPTER SILENT', 'o']],
+    status: { cls: 'o', html: 'RECONNECTING // TRY 3 // ' + jp('再接続中', 16) },
+    time: 'NO DATA 00:12'
+  });
+
+  /* ---------- screen 12: sensor fault (coolant value missing) ---------- */
+  normalScreen('s12', {
+    band: { level: 'caution', html: 'CAUTION // ' + jp('注意', 20) + ' // COOLANT SENSOR NO SIGNAL // ' + jp('信号異常', 20) },
+    v: { rpm: 2150, speed: 64, coolant: null, volt: 14.1 }, cCls: 'w',
+    cSub: [['NO VALID READING', 'r'], ['OTHER VALUES ARE LIVE', 'o']],
+    status: { cls: 'o', html: 'STATUS: COOLANT SIGNAL MISSING // ' + jp('信号異常', 16) },
+    time: 'T+ 00:14:32'
+  });
+})();
+</script>
+</body>
+</html>
