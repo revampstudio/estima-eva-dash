@@ -82,13 +82,23 @@
 #define WARN_BOOT_DONE_HOLD_MS        800u    /* ... and this long after the last check     */
 #define WARN_BOOT_TIMEOUT_MS        20000u    /* self-check gives up; faults take over      */
 #define WARN_DTC_PAGE_MS             4000u    /* check-engine page: time per code           */
+#define WARN_DTC_SHOW_MIN_MS        10000u    /* the page stays this long on screen, or one
+                                                 turn through every code if that is longer;
+                                                 then the driving screen comes back         */
+
+/* ---- sounds (firmware/logic/sound.c) ---------------------------------------------------------- */
+#define WARN_SOUND_REANNOUNCE_MS     5000u    /* a state that takes the screen back sounds
+                                                 again if it was off screen longer than this */
+#define WARN_SOUND_GAP_MS             150u    /* pause between two sounds that are due together */
+#define WARN_SOUND_STALE_MS          2000u    /* a sound that has waited this long is dropped */
 
 /* ---- the rule table ------------------------------------------------------------------------------
  * X(id, priority, level, sound, hold_ms, name)
  *   priority  lowest number owns the screen (alarm > caution > info).  LINK_LOST is a layer:
  *             while it is active nothing else is judged and it owns the screen (priority 0).
  *   level     ALARM / CAUTION / INFO
- *   sound     NONE / ONCE (when the state starts; check engine: once per new code) /
+ *   sound     NONE / ONCE (when the state takes the screen, and again if it comes back after being
+ *             covered for WARN_SOUND_REANNOUNCE_MS; check engine also for each new code) /
  *             REPEAT (for as long as the state owns the screen)
  *   hold_ms   how long the entry condition must hold before the state starts
  */
@@ -109,8 +119,9 @@
     X(FUEL_TRIM_RICH,  13, CAUTION, ONCE,    10000u, "Fuel trim rich")          \
     X(CHECK_ENGINE,    14, CAUTION, ONCE,        0u, "Check engine")            \
     X(SENSOR_FAULT,    15, CAUTION, NONE,        0u, "Sensor fault")            \
-    X(PENDING_CODES,   16, INFO,    NONE,        0u, "Pending fault codes")     \
-    X(ENGINE_COLD,     17, INFO,    NONE,        0u, "Engine cold")             \
-    X(LONG_IDLE,       18, INFO,    NONE,   600000u, "Long idle")
+    X(CODES_STORED,    16, INFO,    NONE,        0u, "Fault codes stored")      \
+    X(PENDING_CODES,   17, INFO,    NONE,        0u, "Pending fault codes")     \
+    X(ENGINE_COLD,     18, INFO,    NONE,        0u, "Engine cold")             \
+    X(LONG_IDLE,       19, INFO,    NONE,   600000u, "Long idle")
 
 #endif

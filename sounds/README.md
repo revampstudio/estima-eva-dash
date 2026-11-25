@@ -26,17 +26,22 @@ Picked by ear on 25 Nov 2026. `python3 tools/gen_tones.py out/` regenerates the 
 | Slot | File | Plays | When | Suggested length |
 |---|---|---|---|---|
 | boot | `sounds/boot.wav` | once | Power-on, as the start-up self-check begins | about 2 s |
-| confirm | `sounds/confirm.wav` | once | Self-check passed; and when a caution or alarm clears back to normal | about 0.5 s |
-| caution | `sounds/caution.wav` | once | A caution starts: coolant caution, charging fault, low battery, cold engine over-rev, intake air hot, throttle sensor, O2 sensor, fuel trim lean or rich | about 1 s |
-| warning | `sounds/warning.wav` | once | An alarm that sounds once starts: over-voltage, misfire code | about 1.5 s |
+| confirm | `sounds/confirm.wav` | once | Self-check passed with nothing wrong; and when the last caution, alarm or stored code is gone | about 0.5 s |
+| caution | `sounds/caution.wav` | once | A caution takes the screen: coolant caution, charging fault, low battery, cold engine over-rev, intake air hot, throttle sensor, O2 sensor, fuel trim lean or rich | about 1 s |
+| warning | `sounds/warning.wav` | once | An alarm that sounds once takes the screen: over-voltage, misfire code | about 1.5 s |
 | alarm | `sounds/alarm.wav` | repeats | Coolant alarm or over-rev, for as long as it owns the screen | about 1 s per repeat |
-| check_engine | `sounds/check_engine.wav` | once | Each stored fault code not seen before | about 1.5 s |
-| link_lost | `sounds/link_lost.wav` | once | The OBD adapter has been silent for 3 s | about 1 s |
+| check_engine | `sounds/check_engine.wav` | once | The fault-code page appears; and each new stored code while it is up | about 1.5 s |
+| link_lost | `sounds/link_lost.wav` | once | The link-lost screen appears (adapter silent for 3 s) | about 1 s |
 | link_restored | `sounds/link_restored.wav` | once | First reply after the link was lost | about 0.7 s |
+
+"Takes the screen" is meant literally: a sound belongs to what the driver sees. It plays when its state's
+screen appears, the first time and again if that screen comes back after more than 5 s away; a fault that is
+true underneath a more urgent screen is silent until its own screen shows. Sounds due together play one after
+the other, the most urgent first; one that would start more than 2 s late is dropped.
 
 The list lives in one place in the code, `firmware/logic/sound.h` (`SOUND_SLOT_TABLE`). Which rule uses
 which slot follows from the sound column of the rule table in `firmware/logic/warn_config.h`:
-rules marked "no sound" (sensor fault, pending codes, engine cold, long idle) have no slot.
+rules marked "no sound" (sensor fault, fault codes stored, pending codes, engine cold, long idle) have no slot.
 
 ## File format
 

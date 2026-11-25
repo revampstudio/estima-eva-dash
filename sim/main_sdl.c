@@ -82,6 +82,7 @@ static const char *const HELP =
     "L  link on/off    X  coolant sensor on/off    Z  throttle sensor on/off\n"
     "O  O2 sensor stuck / switching\n"
     "C  stored fault codes 0 > 1 > 2    P  pending code    M  misfire code\n"
+    "V  show the fault-code page again\n"
     "\n"
     "SPACE pause   + / -  time x1 x4 x16   B  reboot (power cycle)\n"
     "H  this help   ESC  quit";
@@ -111,7 +112,6 @@ static void start_gallery(int st)
     s_mode = MODE_GALLERY;
     s_gallery = (st + WARN_STATE_COUNT) % WARN_STATE_COUNT;
     sim_gallery(&s_sim, (warn_state_t)s_gallery);
-    s_sim.sound_once = 0;
     if (s_snd.loop != SOUND_NONE) sound_loop(SOUND_NONE);
     sound_init(&s_snd);
     printf("gallery: %s\n", warn_state_id((warn_state_t)s_gallery));
@@ -173,6 +173,7 @@ static void handle_key(SDL_Keycode k, bool shift)
         case SDLK_c: go_manual(); c->dtc_count = (uint8_t)((c->dtc_count + 1) % 3); c->dtc[0] = 0x0155; c->dtc[1] = 0x0171;
                      c->mil = c->dtc_count > 0; break;
         case SDLK_p: go_manual(); if (c->pending_count) c->pending_count = 0; else { c->pending_count = 1; c->pending[0] = 0x0420; } break;
+        case SDLK_v: warn_show_codes(&s_sim.warn); break;      /* what a touch or a button will do on the device */
         case SDLK_m: go_manual(); if (c->pending_count) c->pending_count = 0; else { c->pending_count = 1; c->pending[0] = 0x0302; } break;
         default: return;
     }
@@ -200,8 +201,7 @@ static void advance(uint32_t dt)
         set_title();
     }
     /* sounds: the portable layer picks the slot, sim_sound.c prints it and plays the file if there is one */
-    sound_update(&s_snd, &s_sim.out);
-    s_sim.sound_once = 0;
+    sound_update(&s_snd, &s_sim.out, s_sim.car.now_ms);
 }
 
 /* one pass of the main loop; returns how long LVGL can wait, ms */

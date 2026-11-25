@@ -221,7 +221,10 @@ static ev_t eval(warn_ctx_t *ctx, const car_data_t *c, warn_state_t s)
             return EV_KEEP;
         }
 
-        case WARN_CHECK_ENGINE:
+        case WARN_CHECK_ENGINE:     /* the full-screen page: only while it is owed screen time */
+            return c->dtc_count > 0 && ctx->codes_left_ms > 0 ? EV_ON : EV_OFF;
+
+        case WARN_CODES_STORED:     /* the reminder on the driving screen: for as long as a code is stored */
             return c->dtc_count > 0 ? EV_ON : EV_OFF;
 
         case WARN_SENSOR_FAULT: {
@@ -291,11 +294,32 @@ static bool seen_before(const warn_ctx_t *ctx, uint16_t code)
     return false;
 }
 
+void warn_show_codes(warn_ctx_t *ctx)
+{
+    ctx->codes_request = true;
+}
+
+/* the check-engine page is owed one turn through the codes, and not less than the minimum */
+static void codes_show(warn_ctx_t *ctx, const car_data_t *c)
+{
+    uint32_t turn = (uint32_t)(c->dtc_count > CAR_DTC_MAX ? CAR_DTC_MAX : c->dtc_count) * WARN_DTC_PAGE_MS;
+    ctx->codes_left_ms = turn > WARN_DTC_SHOW_MIN_MS ? turn : WARN_DTC_SHOW_MIN_MS;
+    ctx->codes_shown_ms = 0;
+}
+
 void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
 {
     const uint32_t now = c->now_ms;
+    const uint32_t dt = (uint32_t)(now - ctx->prev_now);
     memset(out, 0, sizeof *out);
     out->sound_loop = WARN_NORMAL;
+    ctx->prev_now = now;
+
+    /* the check-engine page uses up its time only while it is the screen the driver sees */
+    if (ctx->prev_top == WARN_CHECK_ENGINE) {
+        ctx->codes_left_ms -= dt < ctx->codes_left_ms ? dt : ctx->codes_left_ms;
+        ctx->codes_shown_ms += dt;
+    }
 
     /* --- 1. start-up self-check owns the screen until it passes or times out ---------- */
     out->boot_ok = boot_checks_ok(c);
@@ -313,6 +337,8 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
             out->top = WARN_BOOT;
             out->level = WARN_LEVEL_NONE;
             out->active = 1u << WARN_BOOT;
+            ctx->prev_top = WARN_BOOT;
+            ctx->codes_request = false;
             return;
         }
     }
@@ -322,9 +348,19 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
     bool lost = c->link_stage < CAR_LINK_ECU || silent >= WARN_LINK_TIMEOUT_MS;
     bool was_lost = ctx->rule[WARN_LINK_LOST].active;
     ctx->rule[WARN_LINK_LOST].active = lost;
-    if (lost && !was_lost) out->sound_once |= 1u << WARN_LINK_LOST;
 
     if (!lost) {
+        /* --- 2b. stored fault codes: a code not seen before, or a request, puts the page up ---- */
+        for (uint8_t i = 0; i < c->dtc_count && i < CAR_DTC_MAX; i++) {
+            if (!seen_before(ctx, c->dtc[i])) {
+                if (ctx->seen_count < CAR_DTC_MAX) ctx->seen_dtc[ctx->seen_count++] = c->dtc[i];
+                out->new_codes++;
+            }
+        }
+        if (c->dtc_count == 0) { ctx->seen_count = 0; ctx->codes_left_ms = 0; }
+        else if (out->new_codes || ctx->codes_request) codes_show(ctx, c);
+        ctx->codes_request = false;
+
         /* --- 3. which values are missing, and for how long ----------------------------- */
         for (int i = 0; i < CAR_FIELD_COUNT; i++) {
             unsigned bit = 1u << i;
@@ -344,8 +380,6 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
                         if ((uint32_t)(now - ctx->rule[s].since) >= s_rules[s].hold_ms) {
                             ctx->rule[s].active = true;
                             ctx->rule[s].timing = false;
-                            if (s_rules[s].sound == WARN_SOUND_ONCE && s != WARN_CHECK_ENGINE)
-                                out->sound_once |= 1u << s;
                         }
                     }
                     break;
@@ -359,15 +393,6 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
                     break;
             }
         }
-
-        /* check engine: one sound per code not seen before */
-        for (uint8_t i = 0; i < c->dtc_count && i < CAR_DTC_MAX; i++) {
-            if (!seen_before(ctx, c->dtc[i])) {
-                if (ctx->seen_count < CAR_DTC_MAX) ctx->seen_dtc[ctx->seen_count++] = c->dtc[i];
-                out->sound_once |= 1u << WARN_CHECK_ENGINE;
-            }
-        }
-        if (c->dtc_count == 0) ctx->seen_count = 0;
 
         /* idle timer (display only; the rule's own hold time decides when it starts) */
         bool idling = warn_field_ok(c, CAR_F_RPM) && warn_field_ok(c, CAR_F_SPEED) &&
@@ -403,5 +428,6 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
     if (out->top == WARN_NORMAL) out->active |= 1u << WARN_NORMAL;
     out->level = s_rules[out->top].level;
     if (s_rules[out->top].sound == WARN_SOUND_REPEAT) out->sound_loop = out->top;
-    if (lost) out->sound_once &= 1u << WARN_LINK_LOST;
+    out->codes_shown_ms = ctx->codes_shown_ms;
+    ctx->prev_top = out->top;
 }

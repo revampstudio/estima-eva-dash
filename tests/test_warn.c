@@ -222,17 +222,49 @@ static void test_added_sensors(void)
 static void test_codes(void)
 {
     static sim_t s;
-    TEST("check engine: stored codes, one sound per new code");
+    TEST("check engine: the page shows for a new code, then the driving screen keeps a reminder");
     fresh(&s);
-    s.sound_once = 0;
     s.car.dtc_count = 1; s.car.dtc[0] = 0x0155; sim_tick(&s, 100);
     TOP(s, WARN_CHECK_ENGINE);
-    CHECK(s.out.sound_once & (1u << WARN_CHECK_ENGINE));
-    sim_tick(&s, 100); CHECK(s.out.sound_once == 0);
-    s.car.dtc_count = 2; s.car.dtc[1] = 0x0171; sim_tick(&s, 100);
-    CHECK(s.out.sound_once & (1u << WARN_CHECK_ENGINE));                             /* second code: second sound */
-    RUN(s, 5000); TOP(s, WARN_CHECK_ENGINE);
+    CHECK(s.out.new_codes == 1 && ON(s, WARN_CODES_STORED));
+    sim_tick(&s, 100); CHECK(s.out.new_codes == 0);
+    RUN(s, 9500); TOP(s, WARN_CHECK_ENGINE);                                    /* 10 s at least */
+    RUN(s, 600); TOP(s, WARN_CODES_STORED);
+    CHECK(s.out.level == WARN_LEVEL_INFO && !ON(s, WARN_CHECK_ENGINE));
+    RUN(s, 60000); TOP(s, WARN_CODES_STORED);                                   /* and it stays away */
+    s.car.dtc_count = 2; s.car.dtc[1] = 0x0171; sim_tick(&s, 100);               /* a new code: the page again */
+    TOP(s, WARN_CHECK_ENGINE); CHECK(s.out.new_codes == 1 && s.out.codes_shown_ms == 0);
+    RUN(s, 10500); TOP(s, WARN_CODES_STORED);
     s.car.dtc_count = 0; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+
+    TEST("check engine: every code gets its 4 s, and the page can be called back");
+    fresh(&s);
+    s.car.dtc_count = 4; s.car.dtc[0] = 0x0155; s.car.dtc[1] = 0x0171; s.car.dtc[2] = 0x0420; s.car.dtc[3] = 0x0440;
+    sim_tick(&s, 100); TOP(s, WARN_CHECK_ENGINE); CHECK(s.out.new_codes == 4);
+    RUN(s, 15500); TOP(s, WARN_CHECK_ENGINE);                                   /* 4 codes x 4 s = 16 s */
+    CHECK(s.out.codes_shown_ms / WARN_DTC_PAGE_MS == 3);                         /* the fourth code is up */
+    RUN(s, 600); TOP(s, WARN_CODES_STORED);
+    warn_show_codes(&s.warn); sim_tick(&s, 100); TOP(s, WARN_CHECK_ENGINE);
+    CHECK(s.out.new_codes == 0 && s.out.codes_shown_ms == 0);
+    RUN(s, 16500); TOP(s, WARN_CODES_STORED);
+    s.car.dtc_count = 0; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+    warn_show_codes(&s.warn); RUN(s, 500); TOP(s, WARN_NORMAL);                  /* no codes: nothing to show */
+
+    TEST("check engine: the page waits under an alarm and then gets its full time");
+    fresh(&s);
+    s.car.coolant_c = 113; RUN(s, 3000); TOP(s, WARN_COOLANT_ALARM);
+    s.car.dtc_count = 1; s.car.dtc[0] = 0x0155; RUN(s, 20000); TOP(s, WARN_COOLANT_ALARM);
+    CHECK(ON(s, WARN_CHECK_ENGINE));
+    s.car.coolant_c = 90; sim_tick(&s, 100); TOP(s, WARN_CHECK_ENGINE);
+    RUN(s, 9500); TOP(s, WARN_CHECK_ENGINE);
+    RUN(s, 600); TOP(s, WARN_CODES_STORED);
+
+    TEST("check engine: codes already stored at start-up show the page after the self-check");
+    sim_power_on(&s); sim_healthy(&s);
+    s.car.dtc_count = 1; s.car.dtc[0] = 0x0420;
+    RUN(s, 2900); TOP(s, WARN_BOOT);
+    RUN(s, 2000); TOP(s, WARN_CHECK_ENGINE);
+    RUN(s, 10000); TOP(s, WARN_CODES_STORED);
 
     TEST("pending codes are separate from check engine");
     fresh(&s);
@@ -322,13 +354,11 @@ static void test_link(void)
     static sim_t s;
     TEST("link lost after 3 s of silence, back at the first reply");
     fresh(&s);
-    s.sound_once = 0;
     s.link_alive = false;
     RUN(s, 2900); TOP(s, WARN_NORMAL);
     CHECK(!s.out.stale);
     RUN(s, 100); TOP(s, WARN_LINK_LOST);
     CHECK(s.out.stale && s.out.level == WARN_LEVEL_CAUTION);
-    CHECK(s.sound_once == (1u << WARN_LINK_LOST));
     RUN(s, 9000); CHECK(s.out.link_lost_ms == 12000u);
     s.link_alive = true; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
     CHECK(!s.out.stale);
@@ -439,54 +469,73 @@ static void test_boot(void)
     sim_power_on(&s); sim_healthy(&s);
     s.car.coolant_c = 115; s.car.batt_v = 16;
     RUN(s, 2900); TOP(s, WARN_BOOT);
-    CHECK(s.out.active == (1u << WARN_BOOT) && s.out.sound_once == 0);
+    CHECK(s.out.active == (1u << WARN_BOOT) && s.out.new_codes == 0);
     RUN(s, 3000); TOP(s, WARN_COOLANT_ALARM);
 }
 
-/* ------------------------------------------------------------------ 6. sounds */
+/* ------------------------------------------------------------------ 6. sounds
+ * The platform's side is replaced by a recorder: which slot was asked for, and when. */
+
+#define LOG_MAX 64
+static struct { sound_slot_t slot; uint32_t at; } s_log[LOG_MAX];
+static int s_logged;
+static int s_played[SOUND_SLOT_COUNT];
+static sound_slot_t s_looping = SOUND_NONE;
+static uint32_t s_clip_ms[SOUND_SLOT_COUNT];
+static uint32_t s_clock;
+
+void sound_play(sound_slot_t slot)
+{
+    s_played[slot]++;
+    if (s_logged < LOG_MAX) { s_log[s_logged].slot = slot; s_log[s_logged].at = s_clock; s_logged++; }
+}
+void sound_loop(sound_slot_t slot) { s_looping = slot; }
+uint32_t sound_length_ms(sound_slot_t slot) { return s_clip_ms[slot]; }
+
+static void slot_reset(sound_ctx_t *snd)
+{
+    memset(s_played, 0, sizeof s_played);
+    s_logged = 0;
+    s_looping = SOUND_NONE;
+    for (int i = 0; i < SOUND_SLOT_COUNT; i++) s_clip_ms[i] = 1000;
+    sound_init(snd);
+}
+
+static void slot_tick(sim_t *s, sound_ctx_t *snd, uint32_t ms)
+{
+    for (uint32_t t = 0; t < ms; t += 100) {
+        sim_tick(s, 100);
+        s_clock = s->car.now_ms;
+        sound_update(snd, &s->out, s->car.now_ms);
+    }
+}
+
+/* booted, healthy, with the sound layer running from power-on */
+static void slot_fresh(sim_t *s, sound_ctx_t *snd)
+{
+    sim_power_on(s); sim_healthy(s);
+    slot_reset(snd);
+    slot_tick(s, snd, 10000);
+}
+
+static int total_played(void)
+{
+    int n = 0;
+    for (int i = 0; i < SOUND_SLOT_COUNT; i++) n += s_played[i];
+    return n;
+}
 
 static void test_sounds(void)
 {
     static sim_t s;
-    TEST("one-shot sound fires exactly once per entry; repeat sound follows the screen owner");
+    sound_ctx_t snd;
+    TEST("the repeat sound follows the screen owner");
     fresh(&s);
-    int n = 0;
-    s.car.batt_v = 12.0f;
-    for (int i = 0; i < 100; i++) { sim_tick(&s, 100); if (s.out.sound_once & (1u << WARN_CHARGING_FAULT)) n++; }
-    CHECK(n == 1);
-    s.car.batt_v = 14.0f; RUN(s, 1000);
-    s.car.batt_v = 12.0f;
-    for (int i = 0; i < 100; i++) { sim_tick(&s, 100); if (s.out.sound_once & (1u << WARN_CHARGING_FAULT)) n++; }
-    CHECK(n == 2);
     s.car.coolant_c = 112; RUN(s, 2500);
     CHECK(s.out.sound_loop == WARN_COOLANT_ALARM);
     s.car.coolant_c = 100; sim_tick(&s, 100);
     CHECK(s.out.sound_loop == WARN_NORMAL);
 
-    TEST("states marked silent make no sound");
-    fresh(&s);
-    s.sound_once = 0;
-    s.car.valid &= (uint16_t)~CAR_F_SPEED; RUN(s, 3000); TOP(s, WARN_SENSOR_FAULT);
-    s.car.valid |= CAR_F_SPEED; s.car.coolant_c = 30; RUN(s, 1000); TOP(s, WARN_ENGINE_COLD);
-    CHECK(s.sound_once == 0 && s.out.sound_loop == WARN_NORMAL);
-}
-
-/* ------------------------------------------------------------------ 6b. sound slots */
-
-static int s_played[SOUND_SLOT_COUNT];
-static sound_slot_t s_looping = SOUND_NONE;
-void sound_play(sound_slot_t slot) { s_played[slot]++; }
-void sound_loop(sound_slot_t slot) { s_looping = slot; }
-
-static void slot_tick(sim_t *s, sound_ctx_t *snd, uint32_t ms)
-{
-    for (uint32_t t = 0; t < ms; t += 100) { sim_tick(s, 100); sound_update(snd, &s->out); }
-}
-
-static void test_sound_slots(void)
-{
-    static sim_t s;
-    sound_ctx_t snd;
     TEST("sound slots: every rule's slot follows its sound column");
     for (int st = 0; st < WARN_STATE_COUNT; st++) {
         const warn_rule_info_t *r = warn_rule_info((warn_state_t)st);
@@ -495,12 +544,9 @@ static void test_sound_slots(void)
         else CHECK(slot != SOUND_NONE && sound_slot_info(slot)->loop == (r->sound == WARN_SOUND_REPEAT));
     }
 
-    TEST("sound slots: boot, confirm, caution, alarm loop, link lost and restored");
-    memset(s_played, 0, sizeof s_played);
-    sim_power_on(&s); sim_healthy(&s);
-    sound_init(&snd);
-    slot_tick(&s, &snd, 5000);
-    CHECK(s_played[SOUND_BOOT] == 1 && s_played[SOUND_CONFIRM] == 1);
+    TEST("sounds: boot, confirm, caution, alarm loop, link lost and restored");
+    slot_fresh(&s, &snd);
+    CHECK(s_played[SOUND_BOOT] == 1 && s_played[SOUND_CONFIRM] == 1 && total_played() == 2);
     s.car.coolant_c = 106; slot_tick(&s, &snd, 3000);
     CHECK(s_played[SOUND_CAUTION] == 1 && s_looping == SOUND_NONE);
     s.car.coolant_c = 112; slot_tick(&s, &snd, 3000);
@@ -513,6 +559,105 @@ static void test_sound_slots(void)
     CHECK(s_played[SOUND_LINK_RESTORED] == 1 && s_played[SOUND_CONFIRM] == 2);
     s.car.rpm = 6500; slot_tick(&s, &snd, 500);
     CHECK(s_looping == SOUND_ALARM);
+
+    TEST("sounds: no sound without its screen; a covered state sounds when it surfaces");
+    slot_fresh(&s, &snd);
+    s.car.coolant_c = 113; slot_tick(&s, &snd, 3000);
+    TOP(s, WARN_COOLANT_ALARM);
+    CHECK(s_looping == SOUND_ALARM && s_played[SOUND_CAUTION] == 0);        /* coolant caution is true underneath: silent */
+    s.car.batt_v = 12.5f; slot_tick(&s, &snd, 8000);
+    CHECK(ON(s, WARN_CHARGING_FAULT) && s_played[SOUND_CAUTION] == 0);      /* so is the charging fault */
+    s.car.coolant_c = 90; slot_tick(&s, &snd, 300);
+    TOP(s, WARN_CHARGING_FAULT);
+    CHECK(s_looping == SOUND_NONE && s_played[SOUND_CAUTION] == 1);         /* its screen appeared: now it sounds */
+    CHECK(s_played[SOUND_CONFIRM] == 1);                                     /* (the one from start-up) nothing has cleared */
+
+    TEST("sounds: once per surfacing, and not again after a short cover");
+    slot_tick(&s, &snd, 20000);
+    CHECK(s_played[SOUND_CAUTION] == 1);
+    s.car.pending_count = 1; s.car.pending[0] = 0x0302; slot_tick(&s, &snd, 2000);      /* misfire covers it for 2 s */
+    TOP(s, WARN_MISFIRE); CHECK(s_played[SOUND_WARNING] == 1);
+    s.car.pending_count = 0; slot_tick(&s, &snd, 3000);
+    TOP(s, WARN_CHARGING_FAULT); CHECK(s_played[SOUND_CAUTION] == 1);        /* back within 5 s: no second caution */
+    s.car.pending_count = 1; slot_tick(&s, &snd, 8000);                      /* covered for 8 s this time */
+    CHECK(s_played[SOUND_WARNING] == 1);                                     /* the misfire screen itself was away only 3 s */
+    s.car.pending_count = 0; slot_tick(&s, &snd, 1000);
+    TOP(s, WARN_CHARGING_FAULT); CHECK(s_played[SOUND_CAUTION] == 2);        /* announced again */
+    s.car.batt_v = 14.0f; slot_tick(&s, &snd, 1000);
+    TOP(s, WARN_NORMAL); CHECK(s_played[SOUND_CONFIRM] == 2);
+
+    TEST("sounds: two due together play one after the other, most urgent first");
+    slot_fresh(&s, &snd);
+    s.car.batt_v = 15.5f; slot_tick(&s, &snd, 3000);
+    TOP(s, WARN_OVER_VOLTAGE); CHECK(s_played[SOUND_WARNING] == 1);
+    s.link_alive = false; slot_tick(&s, &snd, 10000);                        /* link lost covers it for 7 s */
+    CHECK(s_played[SOUND_LINK_LOST] == 1);
+    s_logged = 0;
+    s.link_alive = true; slot_tick(&s, &snd, 3000);
+    TOP(s, WARN_OVER_VOLTAGE);
+    CHECK(s_logged == 2 && s_log[0].slot == SOUND_WARNING && s_log[1].slot == SOUND_LINK_RESTORED);
+    CHECK(s_logged == 2 && s_log[1].at - s_log[0].at >= 1000 + WARN_SOUND_GAP_MS &&
+          s_log[1].at - s_log[0].at <= 1000 + WARN_SOUND_GAP_MS + 100);
+
+    TEST("sounds: one that would play too late is dropped; a more urgent one cuts in");
+    slot_fresh(&s, &snd);
+    s_clip_ms[SOUND_WARNING] = 5000;                                          /* an over-long clip */
+    s.car.batt_v = 15.5f; slot_tick(&s, &snd, 3000);
+    s.link_alive = false; slot_tick(&s, &snd, 10000);
+    s_logged = 0;
+    s.link_alive = true; slot_tick(&s, &snd, 8000);
+    CHECK(s_logged == 1 && s_log[0].slot == SOUND_WARNING);                   /* link_restored never plays late */
+    slot_fresh(&s, &snd);
+    s_clip_ms[SOUND_CONFIRM] = 5000;
+    s.car.batt_v = 12.5f; slot_tick(&s, &snd, 6000);                          /* caution, then it clears: confirm (long) */
+    s.car.batt_v = 14.1f; slot_tick(&s, &snd, 300);
+    CHECK(s_played[SOUND_CONFIRM] == 2);
+    s_logged = 0;
+    s.car.pending_count = 1; s.car.pending[0] = 0x0302; slot_tick(&s, &snd, 200);
+    CHECK(s_logged == 1 && s_log[0].slot == SOUND_WARNING);                   /* does not wait for the confirm to end */
+
+    TEST("sounds: the repeat stops when its state leaves the screen and returns with it");
+    slot_fresh(&s, &snd);
+    s.car.coolant_c = 113; slot_tick(&s, &snd, 3000);
+    CHECK(s_looping == SOUND_ALARM);
+    s.link_alive = false; slot_tick(&s, &snd, 4000);
+    TOP(s, WARN_LINK_LOST); CHECK(s_looping == SOUND_NONE);
+    s.link_alive = true; slot_tick(&s, &snd, 200);
+    TOP(s, WARN_COOLANT_ALARM); CHECK(s_looping == SOUND_ALARM);
+    s.car.coolant_c = 90; slot_tick(&s, &snd, 200);
+    CHECK(s_looping == SOUND_NONE);
+
+    TEST("sounds: check engine belongs to its page");
+    slot_fresh(&s, &snd);
+    s.car.pending_count = 1; s.car.pending[0] = 0x0302;                       /* a misfire and a stored code together */
+    s.car.dtc_count = 1; s.car.dtc[0] = 0x0171; slot_tick(&s, &snd, 6000);
+    TOP(s, WARN_MISFIRE);
+    CHECK(s_played[SOUND_WARNING] == 1 && s_played[SOUND_CHECK_ENGINE] == 0); /* the page is not up: no check-engine sound */
+    s.car.pending_count = 0; slot_tick(&s, &snd, 300);
+    TOP(s, WARN_CHECK_ENGINE); CHECK(s_played[SOUND_CHECK_ENGINE] == 1);
+    s.car.dtc_count = 2; s.car.dtc[1] = 0x0420; slot_tick(&s, &snd, 2000);    /* a second code while the page is up */
+    CHECK(s_played[SOUND_CHECK_ENGINE] == 2);
+    slot_tick(&s, &snd, 12000);
+    TOP(s, WARN_CODES_STORED);                                                /* the reminder is silent, and is not "all clear" */
+    CHECK(s_played[SOUND_CHECK_ENGINE] == 2 && s_played[SOUND_CONFIRM] == 1);
+    s.car.dtc_count = 0; slot_tick(&s, &snd, 300);
+    TOP(s, WARN_NORMAL); CHECK(s_played[SOUND_CONFIRM] == 2);                 /* codes gone: confirm */
+
+    TEST("sounds: codes stored at start-up give check engine, not confirm");
+    sim_power_on(&s); sim_healthy(&s);
+    s.car.dtc_count = 1; s.car.dtc[0] = 0x0420;
+    slot_reset(&snd);
+    slot_tick(&s, &snd, 8000);
+    TOP(s, WARN_CHECK_ENGINE);
+    CHECK(s_played[SOUND_BOOT] == 1 && s_played[SOUND_CHECK_ENGINE] == 1 && s_played[SOUND_CONFIRM] == 0);
+
+    TEST("states marked silent make no sound");
+    slot_fresh(&s, &snd);
+    int before = total_played();
+    s.car.valid &= (uint16_t)~CAR_F_SPEED; slot_tick(&s, &snd, 3000); TOP(s, WARN_SENSOR_FAULT);
+    s.car.valid |= CAR_F_SPEED; s.car.coolant_c = 30; slot_tick(&s, &snd, 1000); TOP(s, WARN_ENGINE_COLD);
+    s.car.pending_count = 1; s.car.pending[0] = 0x0171; slot_tick(&s, &snd, 1000); TOP(s, WARN_PENDING_CODES);
+    CHECK(s_looping == SOUND_NONE && total_played() - before == 1 && s_played[SOUND_CONFIRM] == 2);   /* only the sensor coming back */
 }
 
 /* ------------------------------------------------------------------ 6c. fault-code meanings */
@@ -603,7 +748,6 @@ int main(void)
     test_sensor_fault();
     test_boot();
     test_sounds();
-    test_sound_slots();
     test_dtc_table();
     test_scenarios();
     printf("%d tests, %d checks, %d failed\n", s_tests, s_checks, s_fails);

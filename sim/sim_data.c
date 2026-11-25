@@ -31,7 +31,6 @@ void sim_tick(sim_t *s, uint32_t ms)
     if (s->link_alive) s->car.last_rx_ms = s->car.now_ms;
     if (s->o2_switching) s->car.o2_v = ((s->car.now_ms / 500u) & 1u) ? 0.72f : 0.18f;
     warn_update(&s->warn, &s->car, &s->out);
-    s->sound_once |= s->out.sound_once;
 }
 
 void sim_run(sim_t *s, uint32_t ms)
@@ -120,8 +119,14 @@ void sim_gallery(sim_t *s, warn_state_t st)
             sim_run_until(s, T(0, 14, 32));
             break;
 
-        case WARN_CHECK_ENGINE:         /* v2 screen 9 */
-            cruise_until(s, T(0, 14, 32), 5000);
+        case WARN_CHECK_ENGINE:         /* v2 screen 9: the page, 3 s after the codes were stored */
+            cruise_until(s, T(0, 14, 32), 3000);
+            c->mil = true; c->dtc_count = 2; c->dtc[0] = 0x0155; c->dtc[1] = 0x0171;
+            sim_run_until(s, T(0, 14, 32));
+            break;
+
+        case WARN_CODES_STORED:         /* the same codes once the page has had its time */
+            cruise_until(s, T(0, 14, 32), 15000);
             c->mil = true; c->dtc_count = 2; c->dtc[0] = 0x0155; c->dtc[1] = 0x0171;
             sim_run_until(s, T(0, 14, 32));
             break;
@@ -226,8 +231,8 @@ static const warn_state_t s_exp_heat[]  = { WARN_BOOT, WARN_NORMAL, WARN_COOLANT
                                             WARN_COOLANT_CAUTION, WARN_NORMAL, END };
 static const warn_state_t s_exp_alt[]   = { WARN_BOOT, WARN_NORMAL, WARN_CHARGING_FAULT, WARN_LOW_BATTERY, END };
 static const warn_state_t s_exp_link[]  = { WARN_BOOT, WARN_NORMAL, WARN_LINK_LOST, WARN_NORMAL, END };
-static const warn_state_t s_exp_multi[] = { WARN_BOOT, WARN_NORMAL, WARN_MISFIRE, WARN_CHECK_ENGINE, WARN_OVER_VOLTAGE,
-                                            WARN_LINK_LOST, WARN_OVER_VOLTAGE, WARN_CHECK_ENGINE, WARN_SENSOR_FAULT,
+static const warn_state_t s_exp_multi[] = { WARN_BOOT, WARN_NORMAL, WARN_MISFIRE, WARN_CHECK_ENGINE, WARN_SENSOR_FAULT,
+                                            WARN_OVER_VOLTAGE, WARN_LINK_LOST, WARN_OVER_VOLTAGE, WARN_SENSOR_FAULT,
                                             WARN_NORMAL, END };
 static const warn_state_t s_exp_demo[]  = { WARN_BOOT, WARN_NORMAL, WARN_ENGINE_COLD,
                                             WARN_NORMAL, WARN_COOLANT_CAUTION, WARN_COOLANT_ALARM, WARN_COOLANT_CAUTION,

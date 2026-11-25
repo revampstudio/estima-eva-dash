@@ -9,6 +9,8 @@
  *                                            The sound track is the real sound logic (sound_update)
  *                                            on the same clock, mixed by the simulator's own mixer
  *                                            (sim_sound.c; SDL is used only to read the WAV files).
+ *   dash_export --timeline <1-7>             the same run without drawing: prints when each screen
+ *                                            and each sound starts
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,14 +91,33 @@ static void on_sound(const char *slot, int mode, int has_file)
 static int record(sim_t *sim, scenario_t sc, const char *out)
 {
     char cmd[2048], vtmp[600], atmp[600];
-    snprintf(vtmp, sizeof vtmp, "%s.video.mp4", out);
-    snprintf(atmp, sizeof atmp, "%s.s16", out);
-    FILE *af = fopen(atmp, "wb");
-    if (!af) { perror(atmp); return 1; }
     sound_ctx_t snd;
     sound_init(&snd);
     sim_sound_offline();
     sim_sound_on_event(on_sound);
+    if (!out) {                                 /* --timeline: the same clock and logic, nothing drawn */
+        uint32_t frames = scenario_length_ms(sc) * FPS / 1000u, now = 0;
+        warn_state_t last = WARN_STATE_COUNT;
+        fprintf(stderr, "scenario %d: %s (%u s)\n", (int)sc + 1, scenario_name(sc), (unsigned)(scenario_length_ms(sc) / 1000u));
+        sim_power_on(sim);
+        for (uint32_t f = 0; f < frames; f++) {
+            uint32_t t = (uint32_t)((uint64_t)f * 1000u / FPS);
+            s_rec_frame = f;
+            scenario_apply(sc, t, sim);
+            sim_tick(sim, t - now);
+            now = t;
+            if (sim->out.top != last) {
+                last = sim->out.top;
+                fprintf(stderr, "screen frame %5u  %6.2f s  %s\n", (unsigned)f, t / 1000.0, warn_state_id(last));
+            }
+            sound_update(&snd, &sim->out, sim->car.now_ms);
+        }
+        return 0;
+    }
+    snprintf(vtmp, sizeof vtmp, "%s.video.mp4", out);
+    snprintf(atmp, sizeof atmp, "%s.s16", out);
+    FILE *af = fopen(atmp, "wb");
+    if (!af) { perror(atmp); return 1; }
     snprintf(cmd, sizeof cmd,
              "ffmpeg -hide_banner -loglevel error -y -f rawvideo -pixel_format rgb565le -video_size %dx%d "
              "-framerate 30 -i - -an -vf scale=out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int "
@@ -115,15 +136,15 @@ static int record(sim_t *sim, scenario_t sc, const char *out)
         s_rec_frame = f;
         scenario_apply(sc, t, sim);
         sim_tick(sim, dt);
-        sound_update(&snd, &sim->out);          /* same call, same place as the live simulator */
-        sim_sound_render(pcm, SAMPLES_PER_FRAME);
-        fwrite(pcm, sizeof pcm, 1, af);
-        dash_ui_update(&sim->car, &sim->out);
-        lv_timer_handler();                     /* runs the animations and redraws what changed */
         if (sim->out.top != last) {
             last = sim->out.top;
             fprintf(stderr, "screen frame %5u  %6.2f s  %s\n", (unsigned)f, t / 1000.0, warn_state_id(last));
         }
+        sound_update(&snd, &sim->out, sim->car.now_ms);     /* same call, same place as the live simulator */
+        sim_sound_render(pcm, SAMPLES_PER_FRAME);
+        fwrite(pcm, sizeof pcm, 1, af);
+        dash_ui_update(&sim->car, &sim->out);
+        lv_timer_handler();                     /* runs the animations and redraws what changed */
         if (fwrite(s_fb, sizeof s_fb, 1, ff) != 1) { perror("write to ffmpeg"); pclose(ff); return 1; }
     }
     int rc = pclose(ff);
@@ -177,8 +198,11 @@ int main(int argc, char **argv)
     const char *dir = argc > 1 ? argv[1] : ".";
     static sim_t sim;
     bool rec = argc == 4 && strcmp(argv[1], "--record") == 0 && argv[2][0] >= '1' && argv[2][0] < '1' + SCN_COUNT;
+    bool tl = argc == 3 && strcmp(argv[1], "--timeline") == 0 && argv[2][0] >= '1' && argv[2][0] < '1' + SCN_COUNT;
+    if (tl) return record(&sim, (scenario_t)(argv[2][0] - '1'), NULL);
     if (argc > 1 && argv[1][0] == '-' && !rec) {
-        fprintf(stderr, "usage: dash_export <out-dir> | dash_export --record <1-%d> <out.mp4>\n", (int)SCN_COUNT);
+        fprintf(stderr, "usage: dash_export <out-dir> | dash_export --record <1-%d> <out.mp4> | dash_export --timeline <1-%d>\n",
+                (int)SCN_COUNT, (int)SCN_COUNT);
         return 2;
     }
 

@@ -16,6 +16,7 @@ NEW = [("MISFIRE", "Misfire code (alarm band)", "A stored or pending P0300-P0304
        ("O2_SENSOR_FAULT", "O2 sensor not switching (caution band)", "No rich/lean switch for 90 s on a warm running engine."),
        ("FUEL_TRIM_LEAN", "Fuel trim lean (caution band)", "Short-term + long-term trim at +25 % or more for 10 s."),
        ("FUEL_TRIM_RICH", "Fuel trim rich (caution band)", "Short-term + long-term trim at -25 % or less for 10 s."),
+       ("CODES_STORED", "Fault codes stored (info)", "What the driving screen shows once the check-engine page has had its 10 s: header and an orange status line, no sound."),
        ("PENDING_CODES", "Pending fault codes (info)", "Mode 07 codes that are not stored yet. Separate from check engine; no sound."),
        ("LONG_IDLE", "Long idle (info)", "Engine running at a standstill for 10 minutes.")]
 

@@ -129,11 +129,11 @@ void scr_dtc_create(lv_obj_t *p)
 
 void scr_dtc_update(const car_data_t *car, const warn_out_t *out)
 {
-    (void)out;
     char code[6], t[24];
     int count = car->dtc_count > CAR_DTC_MAX ? CAR_DTC_MAX : car->dtc_count;
     if (count < 1) return;
-    int i = (int)((car->now_ms / WARN_DTC_PAGE_MS) % (uint32_t)count);      /* one code at a time */
+    /* one code at a time, starting with the first each time the page comes up */
+    int i = (int)((out->codes_shown_ms / WARN_DTC_PAGE_MS) % (uint32_t)count);
 
     ui_text_fmt(ce.c.big, "%d", count > 9 ? 9 : count);
     ui_text_fmt(ce.c.heading, "CHECK ENGINE // %d CODE%s STORED", count, count == 1 ? "" : "S");

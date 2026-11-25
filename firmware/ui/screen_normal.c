@@ -383,6 +383,15 @@ static void build(vm_t *v, const car_data_t *car, const warn_out_t *out)
             strcpy(v->st, "STATUS: O2 SENSOR FAULT // HAVE IT CHECKED // 空燃比異常");
             break;
 
+        case WARN_CODES_STORED:         /* the reminder left behind by the check-engine page */
+            snprintf(v->head, sizeof v->head, "SYSTEM STATUS: CHECK ENGINE // %d CODE%s // 故障記録",
+                     car->dtc_count, car->dtc_count == 1 ? "" : "S");
+            v->st_col = UI_O;
+            car_dtc_to_text(car->dtc[0], code);
+            if (car->dtc_count == 1) snprintf(v->st, sizeof v->st, "STATUS: FAULT CODE %s STORED // HAVE IT CHECKED // 故障記録", code);
+            else snprintf(v->st, sizeof v->st, "STATUS: %d FAULT CODES STORED // HAVE IT CHECKED // 故障記録", car->dtc_count);
+            break;
+
         case WARN_PENDING_CODES:
             car_dtc_to_text(out->pending_code, code);
             strcpy(v->head, "SYSTEM STATUS: PENDING FAULT CODE // 未確定");

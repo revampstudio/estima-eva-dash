@@ -18,6 +18,15 @@ EM_JS(void, web_sound, (const char *name, int mode), {
     if (Module.onSound) Module.onSound(UTF8ToString(name), mode);
 });
 
+EM_JS(int, web_sound_length, (const char *name), {
+    return Module.soundLength ? Module.soundLength(UTF8ToString(name)) : 0;
+});
+
+uint32_t sound_length_ms(sound_slot_t slot)
+{
+    return (uint32_t)web_sound_length(sound_slot_info(slot)->name);
+}
+
 void sound_play(sound_slot_t slot)
 {
     printf("SOUND once: %s\n", sound_slot_info(slot)->name);
@@ -124,6 +133,12 @@ static void set_voice(bool repeating, const clip_t *c)
     if (repeating) { s_rep.clip = c; s_rep.pos = 0; }
     else           { s_once.clip = c; s_once.pos = 0; }
     if (s_dev) SDL_UnlockAudioDevice(s_dev);
+}
+
+uint32_t sound_length_ms(sound_slot_t slot)
+{
+    const clip_t *c = clip(slot);
+    return c ? (uint32_t)((uint64_t)c->frames * 1000u / RATE) : 0;
 }
 
 void sound_play(sound_slot_t slot)

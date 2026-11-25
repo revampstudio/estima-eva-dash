@@ -108,6 +108,10 @@ var Module = {
   printErr: function (t) { console.warn(t); },
   onAbort: function (what) { showError('simulator stopped: ' + what); },
   onSound: function (name, mode) { soundEvent(name, mode); },
+  soundLength: function (name) {          // ms; the C side spaces sounds that are due together by this
+    var a = clips[name];
+    return a ? (isFinite(a.duration) && a.duration > 0 ? Math.round(a.duration * 1000) : 1000) : 0;
+  },
   onRuntimeInitialized: function () { ready = true; buildControls(); setInterval(refresh, 150); }
 };
 
@@ -128,7 +132,8 @@ var VALUES = [['RPM', 'q', 'a', '100'], ['Speed', 'w', 's', '5 km/h'], ['Coolant
               ['Battery', 'r', 'f', '0.1 V'], ['Intake air', 't', 'g', '5 °C'], ['Fuel trim', 'y', 'u', '2 %']];
 var TOGGLES = [['Engine off / on', 'i'], ['OBD link on / off', 'l'], ['Coolant sensor on / off', 'x'],
                ['Throttle sensor on / off', 'z'], ['O2 stuck / switching', 'o'], ['Stored codes 0 / 1 / 2', 'c'],
-               ['Pending code on / off', 'p'], ['Misfire code on / off', 'm']];
+               ['Pending code on / off', 'p'], ['Misfire code on / off', 'm'],
+               ['Show fault-code page', 'v']];
 
 function buildControls() {
   var sel = $('states'), n = Module.ccall('sim_state_count', 'number', [], []);

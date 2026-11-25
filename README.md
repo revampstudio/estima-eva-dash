@@ -25,7 +25,7 @@ To look through every screen without building anything, open `ui/parity.html`: t
 Open the file. That is all: it is one self-contained HTML file (the simulator compiled to WebAssembly, the fonts and the page script are all inside it), it works straight from disk with no server, and it loads nothing from the network. Copy it to a phone or another computer and open it there.
 
 - The canvas is the real 800x480 LVGL screen at one canvas pixel per CSS pixel (1x), with 2x and fit-to-width buttons. It is the same C code as the Mac simulator and the device: `sim/main_sdl.c` and everything under `firmware/`, compiled by Emscripten with its SDL2 port.
-- Under the canvas: the current state, its level and the rule that put it there; Prev / Next and a list of all 21 states; the scenarios, with the demo drive first; manual mode with + / - for every raw value; and the sound slots.
+- Under the canvas: the current state, its level and the rule that put it there; Prev / Next and a list of all 22 states; the scenarios, with the demo drive first; manual mode with + / - for every raw value; and the sound slots.
 - Every button sends the same key the keyboard would, into the same key handler. The keys in the table below work too.
 - URL parameters: `?state=COOLANT_ALARM` starts on that state, `?scenario=7` starts a scenario, `?still=1` shows every blinking part and stops the animations (for screenshots), `?scale=1`, `2` or `fit`.
 
@@ -74,6 +74,7 @@ Frame rate, honestly: the video shows 30 frames a second. Nothing has run on a b
 | Z | Throttle sensor on / off |
 | O | O2 sensor stuck / switching |
 | C | Stored fault codes: none, one, two |
+| V | Show the fault-code page again |
 | P | Pending fault code on / off |
 | M | Misfire code on / off |
 | Space | Pause |
@@ -119,13 +120,18 @@ Every number below lives in one file, `firmware/logic/warn_config.h`. Change it 
 | 11 | O2 sensor not switching | Warm running engine, O2 voltage stays on one side of 0.45 V | First switch | 90 s | Caution | Orange band, value in lower-right tile (new) | Once |
 | 12 | Fuel trim lean | Short + long term trim +25 % or more, warm running engine | Below +20 % | 10 s | Caution | Orange band, value in lower-right tile (new) | Once |
 | 13 | Fuel trim rich | Short + long term trim -25 % or less, warm running engine | Above -20 % | 10 s | Caution | Orange band, value in lower-right tile (new) | Once |
-| 14 | Check engine | One or more stored fault codes | No stored codes | none | Caution | Full screen, orange, one code every 4 s (v2 screen 9) | Once per new code |
+| 14 | Check engine | A stored fault code not seen before (also codes found at start-up, and on request) | After one turn through the codes at 4 s each, 10 s at least, counted only while the page is on screen; or no stored codes | none | Caution | Full screen, orange, one code every 4 s (v2 screen 9) | Once when the page appears, and for each new code |
 | 15 | Sensor fault | Coolant, RPM, speed or battery value missing or implausible for 2 s | Value back | none | Caution | Orange band, "---" in that tile (v2 screen 12) | No |
-| 16 | Pending fault codes | A pending code that is not also stored | No such code | none | Info | Header and status text with the code (new) | No |
-| 17 | Engine cold | Above 500 r/min and coolant under 60 °C | 62 °C or more, or engine stopped | none | Info | Header and status text, marker at 3000 (v2 screen 5) | No |
-| 18 | Long idle | Above 500 r/min and under 1 km/h | 3 km/h or more, or engine stopped | 10 min | Info | Header and status text (new) | No |
+| 16 | Fault codes stored | One or more stored fault codes | No stored codes | none | Info | Header and status text in orange: the reminder left when the check-engine page has had its time (new) | No |
+| 17 | Pending fault codes | A pending code that is not also stored | No such code | none | Info | Header and status text with the code (new) | No |
+| 18 | Engine cold | Above 500 r/min and coolant under 60 °C | 62 °C or more, or engine stopped | none | Info | Header and status text, marker at 3000 (v2 screen 5) | No |
+| 19 | Long idle | Above 500 r/min and under 1 km/h | 3 km/h or more, or engine stopped | 10 min | Info | Header and status text (new) | No |
 
-With the start-up self-check and normal driving that makes 21 states. Also in the header: the self-check times (boot screen for at least 3 s, gives up after 20 s), the plausibility window of every value, and "warm" for the fuel trim and O2 checks (coolant 70 °C).
+With the start-up self-check and normal driving that makes 22 states. Also in the header: the self-check times (boot screen for at least 3 s, gives up after 20 s), the plausibility window of every value, and "warm" for the fuel trim and O2 checks (coolant 70 °C).
+
+The Sound column means: "Once" plays when the state takes the screen, "Repeats" plays for as long as it owns the screen. The full rule is under Sounds below.
+
+Check engine does not keep the screen. The full-screen page comes up when a stored code is first seen (including codes already there at start-up), turns through the codes at 4 s each for at least 10 s, and then gives the screen back; the driving screen keeps "CHECK ENGINE // n CODES" in its header and an orange status line for as long as a code is stored. Time spent underneath a more urgent screen does not count, so the page is never used up unseen. `warn_show_codes()` brings the page back on request: key V in the simulator, the "Show fault-code page" button on the web page. On the device nothing calls it yet: the chosen board has no touch panel, so it needs a button (the board's BOOT button would do) or a touch board, and it does nothing if never called.
 
 How the rules combine:
 
@@ -135,7 +141,7 @@ How the rules combine:
 - A value the ECU never offers (not in its supported list) is never a fault; the rules that need it simply do not fire.
 - Nothing is judged during the start-up self-check.
 
-Not verified on the car: every 2AZ-FE threshold, and whether this ECU answers the intake air, throttle, fuel trim and O2 requests at all. Check engine keeps the full screen for as long as a code is stored, as v2 draws it; on the road that may want a time limit.
+Not verified on the car: every 2AZ-FE threshold, and whether this ECU answers the intake air, throttle, fuel trim and O2 requests at all.
 
 ## Fault-code meanings
 
@@ -152,15 +158,22 @@ There are eight named slots, each a file `sounds/<slot>.wav`, 16-bit mono WAV at
 | Slot | Plays | When |
 |---|---|---|
 | `boot` | once | Power-on, as the self-check begins |
-| `confirm` | once | Self-check passed; a caution or alarm cleared back to normal |
-| `caution` | once | A caution starts (every caution rule with a sound, except the two below) |
-| `warning` | once | Over-voltage, misfire code |
+| `confirm` | once | Self-check passed with nothing wrong; the last caution, alarm or stored code is gone |
+| `caution` | once | A caution takes the screen (every caution rule with a sound, except the two below) |
+| `warning` | once | Over-voltage or misfire code takes the screen |
 | `alarm` | repeats | Coolant alarm or over-rev owns the screen |
-| `check_engine` | once | Each stored fault code not seen before |
-| `link_lost` | once | Adapter silent for 3 s |
+| `check_engine` | once | The fault-code page appears; each new stored code while it is up |
+| `link_lost` | once | The link-lost screen appears (adapter silent for 3 s) |
 | `link_restored` | once | First reply after that |
 
-The list is `SOUND_SLOT_TABLE` in `firmware/logic/sound.h`. `sound_update()` picks the slot from the rule table's sound column and calls `sound_play(slot)` or `sound_loop(slot)`, which each platform provides. The Mac simulator plays the file if it is there and otherwise stays silent, saying so once. The web simulator has the eight files built in (`./build-web.sh` embeds them), shows the slot name as it fires, and can play other files you pick from your disk (they are not uploaded or stored). The video recorder uses the Mac simulator's player. The device side is not written; the clips will go into the board's flash.
+The list is `SOUND_SLOT_TABLE` in `firmware/logic/sound.h`; `sound_update()` decides what plays and calls `sound_play(slot)` or `sound_loop(slot)`, which each platform provides. The rule is that a sound belongs to what the driver sees:
+
+- A state's sound plays when that state takes the screen: the first time, and again when it comes back after more than 5 s off screen (`WARN_SOUND_REANNOUNCE_MS`). A rule that becomes true underneath a more urgent screen is silent until its own screen appears.
+- A repeating sound runs exactly as long as its state owns the screen.
+- Sounds due at the same moment play one after the other, the most urgent first, 150 ms apart. One that has waited 2 s is dropped instead of playing late, and a more urgent sound cuts off a less urgent one still playing.
+- Sensor fault, the stored-codes reminder, pending codes, engine cold and long idle are silent.
+
+`./run-sim.sh --timeline` prints when each screen and each sound starts in every scenario. The Mac simulator plays the file if it is there and otherwise stays silent, saying so once. The web simulator has the eight files built in (`./build-web.sh` embeds them), shows the slot name as it fires, and can play other files you pick from your disk (they are not uploaded or stored). The video recorder uses the Mac simulator's player. The device side is not written; the clips will go into the board's flash.
 
 ## Fonts
 

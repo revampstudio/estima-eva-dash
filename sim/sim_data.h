@@ -13,7 +13,6 @@ typedef struct {
     warn_out_t out;
     bool link_alive;        /* true: every tick counts as a fresh reply from the adapter */
     bool o2_switching;      /* true: the O2 voltage flips rich/lean like a healthy sensor */
-    uint32_t sound_once;    /* one-shot sounds seen since the caller last cleared this */
     uint32_t poll_next;     /* demo drive: the next OBD poll slot to deliver */
 } sim_t;
 

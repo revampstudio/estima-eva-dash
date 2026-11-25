@@ -1,6 +1,8 @@
 /* sound.c - see sound.h */
 #include "sound.h"
 
+#include <string.h>
+
 static const sound_slot_info_t s_slots[SOUND_SLOT_COUNT] = {
 #define X(id, name, mode, len, when) [SOUND_##id] = { name, name ".wav", SOUND_MODE_##mode, len, when },
 #define SOUND_MODE_ONCE false
@@ -8,6 +10,9 @@ static const sound_slot_info_t s_slots[SOUND_SLOT_COUNT] = {
     SOUND_SLOT_TABLE(X)
 #undef X
 };
+
+#define RANK_OTHER 100u         /* boot, confirm, link restored: after any state's own sound */
+#define RANK_IDLE  255u
 
 const sound_slot_info_t *sound_slot_info(sound_slot_t slot)
 {
@@ -26,37 +31,88 @@ sound_slot_t sound_slot_for_state(warn_state_t s)
 
 void sound_init(sound_ctx_t *ctx)
 {
-    ctx->started = false;
+    memset(ctx, 0, sizeof *ctx);
     ctx->prev_top = WARN_BOOT;
-    ctx->prev_stale = false;
     ctx->loop = SOUND_NONE;
+    ctx->playing_rank = RANK_IDLE;
 }
 
-void sound_update(sound_ctx_t *ctx, const warn_out_t *out)
+/* something is wrong: a caution, an alarm or a stored code (link lost has its own "restored" sound) */
+static bool trouble(const warn_out_t *out)
 {
-    uint32_t play = 0;                                  /* one bit per slot: no slot twice in a tick */
+    for (int s = WARN_NORMAL + 1; s < WARN_STATE_COUNT; s++) {
+        if (s == WARN_LINK_LOST || !warn_is_active(out, (warn_state_t)s)) continue;
+        if (warn_rule_info((warn_state_t)s)->level >= WARN_LEVEL_CAUTION || s == WARN_CODES_STORED) return true;
+    }
+    return false;
+}
 
+static void due(sound_ctx_t *ctx, sound_slot_t slot, unsigned rank, uint32_t now)
+{
+    for (int i = 0; i < ctx->queued; i++) if (ctx->queue[i].slot == slot) return;      /* once is enough */
+    if (ctx->queued >= SOUND_QUEUE_MAX) return;
+    ctx->queue[ctx->queued].slot = slot;
+    ctx->queue[ctx->queued].rank = (uint8_t)rank;
+    ctx->queue[ctx->queued].at = now;
+    ctx->queued++;
+}
+
+static void drop(sound_ctx_t *ctx, int i)
+{
+    for (; i + 1 < ctx->queued; i++) ctx->queue[i] = ctx->queue[i + 1];
+    ctx->queued--;
+}
+
+void sound_update(sound_ctx_t *ctx, const warn_out_t *out, uint32_t now)
+{
+    const warn_state_t top = out->top;
+    const warn_rule_info_t *r = warn_rule_info(top);
+    const bool wrong = trouble(out);
+    const bool appeared = !ctx->started || top != ctx->prev_top;
+
+    /* --- what is due on this tick --------------------------------------------------------- */
     if (!ctx->started) {
-        ctx->started = true;
-        if (out->top == WARN_BOOT) play |= 1u << SOUND_BOOT;
+        if (top == WARN_BOOT) due(ctx, SOUND_BOOT, RANK_OTHER, now);
     } else {
-        bool was_warning = ctx->prev_top != WARN_BOOT && ctx->prev_top != WARN_NORMAL && ctx->prev_top != WARN_LINK_LOST;
-        const warn_rule_info_t *pr = warn_rule_info(ctx->prev_top);
-        if (ctx->prev_top == WARN_BOOT && out->top != WARN_BOOT) play |= 1u << SOUND_CONFIRM;
-        if (was_warning && pr && pr->level >= WARN_LEVEL_CAUTION && out->top == WARN_NORMAL) play |= 1u << SOUND_CONFIRM;
-        if (ctx->prev_stale && !out->stale) play |= 1u << SOUND_LINK_RESTORED;
+        if (ctx->prev_top == WARN_BOOT && top != WARN_BOOT && !wrong && !out->stale) due(ctx, SOUND_CONFIRM, RANK_OTHER, now);
+        if (ctx->prev_trouble && !wrong && !out->stale && top != WARN_BOOT)       due(ctx, SOUND_CONFIRM, RANK_OTHER, now);
+        if (ctx->prev_stale && !out->stale)                                      due(ctx, SOUND_LINK_RESTORED, RANK_OTHER, now);
     }
-    for (int s = 0; s < WARN_STATE_COUNT; s++) {
-        if (!(out->sound_once & (1u << s))) continue;
-        sound_slot_t slot = sound_slot_for_state((warn_state_t)s);
-        if (slot != SOUND_NONE) play |= 1u << slot;
+    if (r && r->sound == WARN_SOUND_ONCE) {
+        bool fresh = !ctx->seen[top] || (uint32_t)(now - ctx->last_seen[top]) > WARN_SOUND_REANNOUNCE_MS;
+        bool code = top == WARN_CHECK_ENGINE && (ctx->code_waiting || out->new_codes);
+        if ((appeared && fresh) || code) due(ctx, sound_slot_for_state(top), r->priority, now);
     }
-    for (int i = 0; i < SOUND_SLOT_COUNT; i++)
-        if (play & (1u << i)) sound_play((sound_slot_t)i);
+    if (top == WARN_CHECK_ENGINE) ctx->code_waiting = false;
+    else if (out->new_codes)      ctx->code_waiting = true;
 
+    /* --- the repeating sound follows the screen; when one starts, waiting one-shots give way - */
     sound_slot_t loop = out->sound_loop == WARN_NORMAL ? SOUND_NONE : sound_slot_for_state(out->sound_loop);
-    if (loop != ctx->loop) { ctx->loop = loop; sound_loop(loop); }
+    if (loop != ctx->loop) {
+        ctx->loop = loop;
+        if (loop != SOUND_NONE) ctx->queued = 0;
+        sound_loop(loop);
+    }
 
-    ctx->prev_top = out->top;
+    /* --- play what is due: most urgent first, one at a time, never late ---------------------- */
+    if ((int32_t)(now - ctx->busy_until) >= 0) ctx->playing_rank = RANK_IDLE;
+    while (ctx->queued) {
+        int best = 0;
+        for (int i = 1; i < ctx->queued; i++) if (ctx->queue[i].rank < ctx->queue[best].rank) best = i;
+        if ((uint32_t)(now - ctx->queue[best].at) > WARN_SOUND_STALE_MS) { drop(ctx, best); continue; }
+        if (ctx->playing_rank != RANK_IDLE && ctx->queue[best].rank >= ctx->playing_rank) break;    /* wait its turn */
+        sound_slot_t slot = ctx->queue[best].slot;
+        uint32_t len = sound_length_ms(slot);
+        ctx->playing_rank = len ? ctx->queue[best].rank : RANK_IDLE;       /* an empty slot takes no time */
+        ctx->busy_until = now + len + WARN_SOUND_GAP_MS;
+        drop(ctx, best);
+        sound_play(slot);
+    }
+
+    ctx->seen[top] = true;
+    ctx->last_seen[top] = now;
+    ctx->started = true;
+    ctx->prev_top = top;
     ctx->prev_stale = out->stale;
+    ctx->prev_trouble = wrong;
 }

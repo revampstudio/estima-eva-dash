@@ -41,7 +41,8 @@ typedef struct {
     warn_state_t top;           /* the state that owns the screen                                  */
     warn_level_t level;         /* its level                                                       */
     uint32_t     active;        /* bit (1 << warn_state_t) for every state that is active          */
-    uint32_t     sound_once;    /* states whose one-shot sound should start on this tick           */
+    uint8_t      new_codes;     /* stored fault codes seen for the first time on this tick         */
+    uint32_t     codes_shown_ms;/* how long the check-engine page has been on screen this showing   */
     warn_state_t sound_loop;    /* state whose sound should be repeating now, or WARN_NORMAL       */
     bool         stale;         /* link lost: every value on screen is the last known one          */
     uint16_t     missing;       /* CAR_F_*: supported but no valid, plausible reading right now    */
@@ -66,10 +67,19 @@ typedef struct {
     uint8_t  seen_count;
     bool     idle_timing;
     uint32_t idle_since;
+    uint32_t codes_left_ms;     /* check-engine page: screen time still owed                       */
+    uint32_t codes_shown_ms;    /* ... and screen time had in this showing                         */
+    bool     codes_request;     /* warn_show_codes() was called                                    */
+    warn_state_t prev_top;
+    uint32_t prev_now;
 } warn_ctx_t;
 
 void warn_init(warn_ctx_t *ctx);
 void warn_update(warn_ctx_t *ctx, const car_data_t *car, warn_out_t *out);
+
+/* Bring the full-screen fault-code page back (a touch, a button, a key). It shows as after a new
+ * code: one turn through the codes, at least WARN_DTC_SHOW_MIN_MS. Does nothing with no codes stored. */
+void warn_show_codes(warn_ctx_t *ctx);
 
 /* Static facts about a state (NULL for BOOT / NORMAL, which are not rules). */
 const warn_rule_info_t *warn_rule_info(warn_state_t s);
