@@ -6,6 +6,7 @@
 
 #include "../sim/sim_data.h"
 #include "sound.h"
+#include "dtc.h"
 
 static int s_checks, s_fails, s_tests;
 static const char *s_test = "";
@@ -514,6 +515,47 @@ static void test_sound_slots(void)
     CHECK(s_looping == SOUND_ALARM);
 }
 
+/* ------------------------------------------------------------------ 6c. fault-code meanings */
+
+static void test_dtc_table(void)
+{
+    char t[DTC_TEXT_MAX], small[8];
+    unsigned n = dtc_count();
+    TEST("fault-code table: sorted, no duplicates, every meaning decodes to plain upper-case text");
+    CHECK(n > 8000);
+    bool sorted = true, clean = true, sized = true;
+    for (unsigned i = 0; i < n; i++) {
+        if (i && dtc_code_at(i) <= dtc_code_at(i - 1)) sorted = false;
+        t[0] = '\0';
+        if (!dtc_lookup(dtc_code_at(i), t, sizeof t)) { clean = false; continue; }
+        size_t len = strlen(t);
+        if (len < 3 || len >= DTC_TEXT_MAX - 1 || t[0] == ' ' || t[len - 1] == ' ') sized = false;
+        for (size_t k = 0; k < len; k++) {
+            if (t[k] < 0x20 || t[k] > 0x5F) clean = false;               /* the glyphs every UI font has */
+            if (t[k] == ' ' && t[k + 1] == ' ') clean = false;
+        }
+    }
+    CHECK(sorted); CHECK(clean); CHECK(sized);
+    for (unsigned i = 0; i < n; i++) {                                    /* no body or chassis codes */
+        unsigned sys = dtc_code_at(i) >> 14;
+        if (sys == 1 || sys == 2) { CHECK(false); break; }
+    }
+
+    TEST("fault-code table: first, last, known and missing codes");
+    CHECK(dtc_lookup(dtc_code_at(0), t, sizeof t) && dtc_code_at(0) == 0x0001);
+    CHECK(dtc_lookup(dtc_code_at(n - 1), t, sizeof t) && (dtc_code_at(n - 1) >> 12) == 0xC);     /* a U0 code */
+    CHECK(dtc_lookup(0x0171, t, sizeof t) && strcmp(t, "SYSTEM TOO LEAN // BANK 1") == 0);
+    CHECK(dtc_lookup(0x0155, t, sizeof t) && strcmp(t, "OXYGEN SENSOR HEATER // BANK 2 SENSOR 1") == 0);
+    CHECK(dtc_lookup(0x1349, t, sizeof t) && strstr(t, "VVT") != NULL);
+    CHECK(dtc_lookup(0xC100, t, sizeof t) && strstr(t, "LOST COMMUNICATION") != NULL);              /* U0100 */
+    strcpy(t, "untouched");
+    CHECK(!dtc_lookup(0x0000, t, sizeof t) && strcmp(t, "untouched") == 0);                          /* P0000 */
+    CHECK(!dtc_lookup(0x1999, t, sizeof t));                                                         /* P1999 */
+    CHECK(!dtc_lookup(0x4100, t, sizeof t) && !dtc_lookup(0x8100, t, sizeof t));                     /* C0100, B0100 */
+    CHECK(!dtc_lookup(0xFFFF, t, sizeof t));
+    CHECK(dtc_lookup(0x0171, small, sizeof small) && strlen(small) == sizeof small - 1);              /* a short buffer is safe */
+}
+
 /* ------------------------------------------------------------------ 7. scenarios */
 
 static void test_scenarios(void)
@@ -562,6 +604,7 @@ int main(void)
     test_boot();
     test_sounds();
     test_sound_slots();
+    test_dtc_table();
     test_scenarios();
     printf("%d tests, %d checks, %d failed\n", s_tests, s_checks, s_fails);
     return s_fails ? 1 : 0;

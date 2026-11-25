@@ -13,7 +13,7 @@ if(NOT EXISTS ${LVGL_DIR}/lvgl.h)
 endif()
 
 # --- the warning state machine: plain C, no LVGL -------------------------------------------
-add_library(dash_logic STATIC firmware/logic/warn.c firmware/logic/sound.c)
+add_library(dash_logic STATIC firmware/logic/warn.c firmware/logic/sound.c firmware/logic/dtc.c)
 target_include_directories(dash_logic PUBLIC firmware/logic)
 target_compile_options(dash_logic PRIVATE -Wall -Wextra)
 

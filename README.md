@@ -137,6 +137,14 @@ How the rules combine:
 
 Not verified on the car: every 2AZ-FE threshold, and whether this ECU answers the intake air, throttle, fuel trim and O2 requests at all. Check engine keeps the full screen for as long as a code is stored, as v2 draws it; on the road that may want a time limit.
 
+## Fault-code meanings
+
+The check-engine screen names each stored code. The table has 8454 meanings: every generic powertrain code (P0, P2, P3), the generic network codes (U0) and Toyota's own P1 codes of the early 2000s. Body (B) and chassis (C) codes are left out, because this car's engine ECU does not report them on the diagnostic line. A code that is not in the table shows "CODE NOT IN TABLE // LOOK IT UP".
+
+- The text comes from the MIT-licensed [dtc-database](https://github.com/Wal33D/dtc-database), not from memory and not from an SAE document. `tools/dtc/` holds the rows used, both licences, the 28 hand wordings that were kept, the corrections, and `SOURCE.md` with what was and was not cross-checked. `python3 tools/gen_dtc.py` rebuilds `firmware/logic/dtc_table.c`.
+- A meaning that fits one line is drawn at 28 px as before; a longer one goes on two lines at 20 px, broken between words at the most even point. `./run-sim.sh --export` measures all 8454 with the real fonts and fails if one does not fit; `build/sim/dash_export <dir> --dtc P0C1D U0100` draws the screen for any codes.
+- In flash the table is 106 kB: each distinct word is stored once (918 of them) and a meaning is a list of word numbers. As plain strings it would be 470 kB.
+
 ## Sounds
 
 There are eight named slots, each a file `sounds/<slot>.wav`, 16-bit mono WAV at 22 050 Hz. All eight are filled with synthesised alarm and UI tones (`tools/gen_tones.py`, no recordings); replace any file to change that sound. Format: (uncompressed, so the board needs no decoder; `sounds/README.md` has the reasons and an ffmpeg line to convert).
@@ -171,10 +179,11 @@ Measured on the Mac build unless marked as an estimate. Nothing has been measure
 | LVGL heap, all 5 screen layouts built, peak while drawing | 102 kB measured on 64-bit; budget 192 kB | PSRAM or internal |
 | Fonts, 26 sizes, uncompressed 4 bpp | 605 kB | flash |
 | UI and state machine code | 48 kB on arm64 | flash |
+| Fault-code meanings, 8454 codes | 106 kB | flash |
 | LVGL library with this configuration | about 300 kB (estimate) | flash |
 | ESP-IDF, WiFi and TCP stack | about 1 MB flash, 60 to 100 kB internal RAM (estimate) | both |
 
-Total: about 1.8 MB of the 8 MB PSRAM and about 2 MB of the 16 MB flash. Both fit with a wide margin.
+Total: about 1.8 MB of the 8 MB PSRAM and about 2.1 MB of the 16 MB flash for the program, plus 0.4 MB for the eight sound clips. Both fit with a wide margin.
 
 Risks and how to cut them:
 

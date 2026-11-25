@@ -3,6 +3,8 @@
  * band, a blinking hexagon sign on the left and the detail on the right. */
 #include "screens.h"
 
+#include <string.h>
+
 void caution_page_create(lv_obj_t *p, caution_page_t *c, ui_col_t status_col)
 {
     ui_rect(p, 0, 0, 800, 44, UI_O);
@@ -78,7 +80,35 @@ void scr_lowbatt_update(const car_data_t *car, const warn_out_t *out)
 
 /* ------------------------------------------------------------------ check engine */
 
-static struct { caution_page_t c; lv_obj_t *code, *of, *next_lbl, *next, *meaning; } ce;
+static struct { caution_page_t c; lv_obj_t *code, *of, *next_lbl, *next, *meaning, *mline[2]; } ce;
+
+int dtc_fit(const char *text, char *line1, char *line2, size_t n)
+{
+    snprintf(line1, n, "%s", text);
+    line2[0] = '\0';
+    if (ui_text_width(&font_bc600_28, text) <= DTC_BOX_TEXT_W) return 1;
+    /* two lines: of the breaks where both halves fit, take the most even one. A break that would
+     * start line 2 with a lone letter or digit ("... SENSOR / 1") is only used if there is no other. */
+    size_t len = strlen(text), best = 0;
+    int best_w = 0;
+    for (int pass = 0; pass < 2 && !best; pass++) {
+        for (size_t i = 1; i + 1 < len; i++) {
+            if (text[i] != ' ') continue;
+            if (pass == 0 && (text[i + 2] == ' ' || text[i + 2] == '\0')) continue;
+            snprintf(line1, n, "%.*s", (int)i, text);
+            int w1 = ui_text_width(&font_bc600_20, line1), w2 = ui_text_width(&font_bc600_20, text + i + 1);
+            int w = w1 > w2 ? w1 : w2;
+            if (w <= DTC_BOX_TEXT_W && (!best || w < best_w)) { best = i; best_w = w; }
+        }
+    }
+    if (best) {
+        snprintf(line1, n, "%.*s", (int)best, text);
+        snprintf(line2, n, "%s", text + best + 1);
+        return 2;
+    }
+    snprintf(line1, n, "%s", text);
+    return 0;
+}
 
 void scr_dtc_create(lv_obj_t *p)
 {
@@ -92,6 +122,8 @@ void scr_dtc_create(lv_obj_t *p)
     ui_text(p, 240, 300, UI_START, &font_bc600_18, UI_O, "MEANING // 内容");
     ui_frame(p, 240, 308, 536, 51, UI_O);
     ce.meaning = ui_text(p, 254, 343, UI_START, &font_bc600_28, UI_WH, "");
+    ce.mline[0] = ui_text(p, 254, 329, UI_START, &font_bc600_20, UI_WH, "");     /* long meanings: two smaller lines */
+    ce.mline[1] = ui_text(p, 254, 351, UI_START, &font_bc600_20, UI_WH, "");
     ui_text_set(ce.c.line1, "SAFE TO DRIVE // HAVE IT CHECKED SOON");
 }
 
@@ -112,7 +144,14 @@ void scr_dtc_update(const car_data_t *car, const warn_out_t *out)
     ui_show(ce.next, count > 1);
     car_dtc_to_text(car->dtc[(i + 1) % count], code);
     ui_text_set(ce.next, code);
-    ui_text_set(ce.meaning, dtc_meaning(car->dtc[i]));
+    char text[DTC_TEXT_MAX], l1[DTC_TEXT_MAX], l2[DTC_TEXT_MAX];
+    if (!dtc_lookup(car->dtc[i], text, sizeof text)) strcpy(text, "CODE NOT IN TABLE // LOOK IT UP");
+    int lines = dtc_fit(text, l1, l2, sizeof l1);
+    ui_show(ce.meaning, lines == 1);
+    ui_show(ce.mline[0], lines != 1);
+    ui_show(ce.mline[1], lines != 1);
+    if (lines == 1) ui_text_set(ce.meaning, l1);
+    else { ui_text_set(ce.mline[0], l1); ui_text_set(ce.mline[1], l2); }
     ui_text_fmt(ce.c.line2, "%d KM/H" GAP5 "%d RPM" GAP5 "%d " DEGC GAP5 "%.1f V",
                 round_i(car->speed_kmh), round_i(car->rpm / 10.0f) * 10, round_i(car->coolant_c), (double)car->batt_v);
     ui_text_fmt(ce.c.status, "STATUS: CHECK ENGINE // %d FAULT CODE%s // 故障記録", count, count == 1 ? "" : "S");

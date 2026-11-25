@@ -19,6 +19,7 @@
 #include "../firmware/ui/dash_ui.h"
 #include "sim_data.h"
 #include "sim_sound.h"
+#include "../firmware/ui/screens.h"
 #include "../firmware/logic/sound.h"
 
 #define W 800
@@ -146,6 +147,31 @@ static int record(sim_t *sim, scenario_t sc, const char *out)
     return rc ? 1 : 0;
 }
 
+/* Every meaning in the fault-code table must fit its box: one line at 28 px or two at 20 px,
+ * measured with the real fonts. Prints the worst cases; returns how many do not fit. */
+static int dtc_check(void)
+{
+    char t[DTC_TEXT_MAX], l1[DTC_TEXT_MAX], l2[DTC_TEXT_MAX], code[6];
+    int bad = 0, one = 0, two = 0, widest = 0;
+    for (unsigned i = 0; i < dtc_count(); i++) {
+        dtc_lookup(dtc_code_at(i), t, sizeof t);
+        int lines = dtc_fit(t, l1, l2, sizeof l1);
+        if (lines == 1) one++;
+        else if (lines == 2) {
+            two++;
+            int w = LV_MAX(ui_text_width(&font_bc600_20, l1), ui_text_width(&font_bc600_20, l2));
+            if (w > widest) widest = w;
+        } else {
+            car_dtc_to_text(dtc_code_at(i), code);
+            fprintf(stderr, "DOES NOT FIT: %s %s\n", code, t);
+            bad++;
+        }
+    }
+    printf("fault-code meanings: %u in the table, %d on one line, %d on two (widest line %d of %d px), %d do not fit\n",
+           dtc_count(), one, two, widest, DTC_BOX_TEXT_W, bad);
+    return bad;
+}
+
 int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
@@ -182,7 +208,25 @@ int main(int argc, char **argv)
            (unsigned)m2.max_used);
 
     /* pass 2: draw and save */
-    int bad = 0;
+    int bad = dtc_check();
+
+    /* dash_export <dir> --dtc P0C1D P0171 ...: the check-engine screen for each of these codes instead */
+    if (argc > 3 && strcmp(argv[2], "--dtc") == 0) {
+        for (int a = 3; a < argc; a++) {
+            char path[512];
+            unsigned v = (unsigned)strtoul(argv[a] + 1, NULL, 16);
+            sim_gallery(&sim, WARN_CHECK_ENGINE);
+            sim.car.dtc_count = 1;
+            sim.car.dtc[0] = (uint16_t)((argv[a][0] == 'U' ? 0xC000u : 0u) | (v & 0x3FFFu));
+            dash_ui_update(&sim.car, &sim.out);
+            s_ticks += 50;
+            lv_obj_invalidate(lv_screen_active());
+            lv_refr_now(NULL);
+            snprintf(path, sizeof path, "%s/%s.png", dir, argv[a]);
+            bad += write_png(path);
+        }
+        return bad ? 1 : 0;
+    }
     for (int st = 0; st < WARN_STATE_COUNT; st++) {
         char path[512];
         render(&sim, (warn_state_t)st);

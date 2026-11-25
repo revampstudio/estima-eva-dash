@@ -1,0 +1,33 @@
+code,text,why
+P0100,AIR FLOW METER // CIRCUIT,hand wording kept (shorter)
+P0110,INTAKE AIR TEMP SENSOR // CIRCUIT,hand wording kept (shorter)
+P0115,COOLANT TEMP SENSOR // CIRCUIT,hand wording kept (shorter)
+P0116,COOLANT TEMP SENSOR // RANGE,hand wording kept (shorter)
+P0120,THROTTLE POSITION SENSOR // CIRCUIT,hand wording kept (shorter)
+P0121,THROTTLE POSITION SENSOR // RANGE,hand wording kept (shorter)
+P0125,COOLANT TOO COLD FOR CLOSED LOOP,hand wording kept (shorter)
+P0130,OXYGEN SENSOR // BANK 1 SENSOR 1,hand wording kept (shorter)
+P0133,OXYGEN SENSOR SLOW // BANK 1 SENSOR 1,hand wording kept (shorter)
+P0135,OXYGEN SENSOR HEATER // BANK 1 SENSOR 1,hand wording kept (shorter)
+P0136,OXYGEN SENSOR // BANK 1 SENSOR 2,hand wording kept (shorter)
+P0141,OXYGEN SENSOR HEATER // BANK 1 SENSOR 2,hand wording kept (shorter)
+P0155,OXYGEN SENSOR HEATER // BANK 2 SENSOR 1,hand wording kept (shorter; the reference screen shows it)
+P0171,SYSTEM TOO LEAN // BANK 1,hand wording kept (same words)
+P0172,SYSTEM TOO RICH // BANK 1,hand wording kept (same words)
+P0300,RANDOM MISFIRE // SEVERAL CYLINDERS,hand wording kept (shorter)
+P0301,MISFIRE // CYLINDER 1,hand wording kept (shorter)
+P0302,MISFIRE // CYLINDER 2,hand wording kept (shorter)
+P0303,MISFIRE // CYLINDER 3,hand wording kept (shorter)
+P0304,MISFIRE // CYLINDER 4,hand wording kept (shorter)
+P0325,KNOCK SENSOR // CIRCUIT,hand wording kept (shorter)
+P0335,CRANKSHAFT POSITION SENSOR // CIRCUIT,hand wording kept (shorter)
+P0340,CAMSHAFT POSITION SENSOR // CIRCUIT,hand wording kept (shorter)
+P0420,CATALYST EFFICIENCY LOW // BANK 1,hand wording kept (shorter)
+P0440,FUEL VAPOUR SYSTEM // LEAK,hand wording kept (plainer than "EVAP SYSTEM")
+P0500,VEHICLE SPEED SENSOR // CIRCUIT,hand wording kept (shorter)
+P0505,IDLE CONTROL SYSTEM,hand wording kept (same words)
+P1349,VALVE TIMING (VVT) SYSTEM // BANK 1,hand wording kept (the source says only "VVT System")
+P1150,AIR/FUEL SENSOR CIRCUIT RANGE PERFORMANCE,source says "Bank 1 Sensor 2"; a second list gives no position and Toyota's P113x are already bank 1 sensor 1: position left out as unverified
+P1153,AIR/FUEL SENSOR CIRCUIT RESPONSE,as P1150
+P1155,AIR/FUEL SENSOR HEATER CIRCUIT,as P1150
+P3400,CYLINDER DEACTIVATION SYSTEM BANK 1,the source's text for this code is a stray code number ("P34C8"); wording taken from the second source
