@@ -1,0 +1,8 @@
+dependencies:
+  idf: ">=5.5,<6.0"
+  # LVGL comes from the repo's pinned submodule (v9.6.0), the same source the simulator builds.
+  lvgl/lvgl:
+    version: "*"
+    override_path: "../../third_party/lvgl"
+  # Espressif's LVGL glue for esp_lcd panels: task, tick, RGB-panel flush with vsync.
+  espressif/esp_lvgl_port: "^2.6.0"

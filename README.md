@@ -2,7 +2,7 @@
 
 NERV-style engine dashboard for a 2002 Toyota Estima (ACR30W).
 
-Status: the UI is written in LVGL and runs in a Mac simulator and in a web browser (`ui/simulator-web.html`, one file, nothing to install). No hardware bought yet; nothing has run on a real board or a real car.
+Status (7 Dec 2026): the UI is written in LVGL and runs in a Mac simulator and in a web browser (`ui/simulator-web.html`, one file, nothing to install). The board, speaker and OBD adapter arrived on 7 Dec. Firmware for the board is written and compiles (`board/`, a ready-to-flash image is in `board/dist/`), with a demo mode that needs no car and the ELM327 car link. **None of it has run on the real board, the adapter or the car yet.** To put it on the board: [FLASHING.md](FLASHING.md).
 
 ## Try it
 
@@ -13,7 +13,9 @@ git submodule update --init --depth 1      # LVGL v9.6.0, pinned
 ./run-sim.sh --export                      # rewrites ui/lvgl-screens/*.png, no window
 ./run-sim.sh --record demo                 # records the demo drive to ui/demo-drive.mp4, no window (needs ffmpeg)
 ./build-web.sh                             # rebuilds ui/simulator-web.html (needs Emscripten)
-./run-tests.sh                             # unit tests of the warning state machine
+./run-tests.sh                             # unit tests: the warning state machine, and the ELM327 parser and link sequence
+./board/build.sh                           # builds the board firmware (needs ESP-IDF, see FLASHING.md)
+./board/flash.sh                           # flashes board/dist/*.bin over USB and shows the board's log
 ```
 
 Needs cmake, a C compiler and SDL2 (`brew install cmake sdl2 pkg-config`; Homebrew's `sdl2-compat` also works). The tests need only cmake and the compiler.
@@ -33,7 +35,7 @@ To rebuild it: `brew install emscripten`, then `./build-web.sh`. The page shell 
 
 ### Demo drive and the video
 
-Scenario 7 is one 79 s drive through the main screens: self-check, cold engine, normal driving, coolant caution, coolant alarm, recovery, charging fault, link lost, reconnect. The data is fed the way a WiFi ELM327 on K-line would feed it: one reply every 125 ms, so RPM arrives 3 times a second, speed twice, coolant and battery once, each in the steps the ECU reports (whole km/h, whole degrees, 0.1 V) with a little noise. The car behind it is made up (`sim/sim_data.c`), and it warms up in 15 s where a real engine takes minutes.
+Scenario 7 is one 79 s drive through the main screens: self-check, cold engine, normal driving (with one hard acceleration through 4000 r/min at 27 s, for the high-revs cue), coolant caution, coolant alarm, recovery, charging fault, link lost, reconnect. The data is fed the way a WiFi ELM327 on K-line would feed it: one reply every 125 ms, so RPM arrives 3 times a second, speed twice, coolant and battery once, each in the steps the ECU reports (whole km/h, whole degrees, 0.1 V) with a little noise. The car behind it is made up (`sim/sim_data.c`), and it warms up in 15 s where a real engine takes minutes.
 
 `ui/demo-drive.mp4` is that drive recorded from the LVGL framebuffer, not from a screen: `./run-sim.sh --record demo` steps the clock 1/30 s per frame, so the video is 30 frames a second and the same on every run. Its sound track is not edited in: the recorder runs the same `sound_update()` as the simulator on that clock and mixes the clips in `sounds/` with the simulator's own mixer, 735 samples per frame, so each sound starts on the frame its screen appears. It prints the timeline of screens and sounds as it goes.
 
@@ -87,18 +89,19 @@ Hold Shift with a value key for ten times the step. Any value key switches to ma
 
 ## Layout
 
-- `firmware/logic/` the warning state machine, the `car_data_t` struct it reads and the list of sound slots. Plain C, no LVGL.
+- `firmware/logic/` the warning state machine, the `car_data_t` struct it reads, the list of sound slots, and `elm327.c`: the ELM327 reply parser and the K-line init and polling sequence. Plain C, no LVGL, no ESP-IDF.
 - `firmware/ui/` the screens, in portable LVGL v9 C. No SDL or platform calls.
 - `firmware/fonts/` LVGL fonts made by `tools/gen_fonts.py`; source fonts and their licences in `firmware/fonts/src/`.
 - `sim/` the platform layer for the Mac and the browser (LVGL's SDL driver; `sim/web/shell.html` is the page around the canvas), the headless PNG exporter and video recorder, made-up car data, and the simulator's `lv_conf.h`.
-- `tests/` unit tests of the state machine.
+- `board/` the firmware for the GUITION ESP32-8048S050 (ESP-IDF project): panel, speaker, BOOT button, WiFi link to the adapter, demo mode. It compiles `firmware/` and `sim/sim_data.c` unchanged. `board/dist/` holds the built image. See [FLASHING.md](FLASHING.md).
+- `tests/` unit tests of the state machine (`test_warn.c`) and of the ELM327 code against a made-up adapter (`test_elm.c`).
 - `tools/` font conversion, HTML reference capture, comparison helpers. The Python ones need `python3 -m venv build/venv && build/venv/bin/pip install pillow fonttools opentype-feature-freezer`; font conversion also needs Node (npx).
 - `ui/` the HTML mock-ups (design reference), `ref-screens/` (the mock-up captured with headless Chrome), `lvgl-screens/` (the LVGL renders), `parity.html`, `simulator-web.html` (the browser simulator, built) and `demo-drive.mp4`.
 - `third_party/lvgl` LVGL, a git submodule pinned at v9.6.0.
 - `docs/` research notes.
-- `sounds/` the eight slot clips, generic tones made by `tools/gen_tones.py`; `sounds/README.md` lists them. Nothing copyrighted is kept in this repo.
+- `sounds/` the nine slot clips, generic tones made by `tools/gen_tones.py`; `sounds/README.md` lists them. Nothing copyrighted is kept in this repo.
 
-The firmware entry points are few: `dash_ui_init()` once at start, then `warn_update()`, `sound_update()` and `dash_ui_update()` every tick. The simulator fills `car_data_t` now; the ELM327 code will fill the same struct later.
+The firmware entry points are few: `dash_ui_init()` once at start, then `warn_update()`, `sound_update()` and `dash_ui_update()` every tick. The simulator fills `car_data_t` from made-up data; on the board `board/main/car_link.c` and `firmware/logic/elm327.c` fill the same struct from the adapter (untested on hardware), or the board runs the simulator's scenarios (demo mode).
 
 ## Warning rules
 
@@ -126,12 +129,15 @@ Every number below lives in one file, `firmware/logic/warn_config.h`. Change it 
 | 17 | Pending fault codes | A pending code that is not also stored | No such code | none | Info | Header and status text with the code (new) | No |
 | 18 | Engine cold | Above 500 r/min and coolant under 60 °C | 62 °C or more, or engine stopped | none | Info | Header and status text, marker at 3000 (v2 screen 5) | No |
 | 19 | Long idle | Above 500 r/min and under 1 km/h | 3 km/h or more, or engine stopped | 10 min | Info | Header and status text (new) | No |
+| cue | High revs | Revs rise through 4000 r/min | Ready again once the revs have been below 3700 r/min | none | none | No screen, no level: the r/min numeral goes off-white for 0.4 s | Once per rise |
 
-With the start-up self-check and normal driving that makes 22 states. Also in the header: the self-check times (boot screen for at least 3 s, gives up after 20 s), the plausibility window of every value, and "warm" for the fuel trim and O2 checks (coolant 70 °C).
+With the start-up self-check and normal driving that makes 22 states. High revs is not one of them: it is a sound cue and never owns the screen (see below). Also in the header: the self-check times (boot screen for at least 3 s, gives up after 20 s), the plausibility window of every value, and "warm" for the fuel trim and O2 checks (coolant 70 °C).
 
 The Sound column means: "Once" plays when the state takes the screen, "Repeats" plays for as long as it owns the screen. The full rule is under Sounds below.
 
-Check engine does not keep the screen. The full-screen page comes up when a stored code is first seen (including codes already there at start-up), turns through the codes at 4 s each for at least 10 s, and then gives the screen back; the driving screen keeps "CHECK ENGINE // n CODES" in its header and an orange status line for as long as a code is stored. Time spent underneath a more urgent screen does not count, so the page is never used up unseen. `warn_show_codes()` brings the page back on request: key V in the simulator, the "Show fault-code page" button on the web page. On the device nothing calls it yet: the chosen board has no touch panel, so it needs a button (the board's BOOT button would do) or a touch board, and it does nothing if never called.
+Check engine does not keep the screen. The full-screen page comes up when a stored code is first seen (including codes already there at start-up), turns through the codes at 4 s each for at least 10 s, and then gives the screen back; the driving screen keeps "CHECK ENGINE // n CODES" in its header and an orange status line for as long as a code is stored. Time spent underneath a more urgent screen does not count, so the page is never used up unseen. `warn_show_codes()` brings the page back on request: key V in the simulator, the "Show fault-code page" button on the web page. On the board a short press of the BOOT button calls it (a long press steps through the demo scenarios in demo mode); it does nothing if no code is stored.
+
+High revs (added 7 Dec 2026): a short sound each time the revs rise through 4000 r/min (`WARN_HIGH_REV_ON_RPM`), and not again until they have dropped below 3700 (`WARN_HIGH_REV_REARM_RPM`), so a needle hovering at 4000 cannot make it chatter. It changes nothing on screen except the r/min numeral, which goes off-white for 0.4 s. It stays silent while over-rev or cold engine over-rev is on (or cold over-rev is inside its 1 s hold), during the self-check, with the link lost or the r/min reading missing, and while the alarm is repeating or another warning tone is playing; a cue that cannot play at once is dropped, not played late. A reading that is already above 4000 when judging starts again (after the self-check or a lost link) is not a rise. 4000 was chosen by ear, not from the engine's data: for reference only and not verified for this car, the 2AZ-FE's peak torque is at about 4000 r/min and its red line at about 6500.
 
 How the rules combine:
 
@@ -153,7 +159,7 @@ The check-engine screen names each stored code. The table has 8454 meanings: eve
 
 ## Sounds
 
-There are eight named slots, each a file `sounds/<slot>.wav`, 16-bit mono WAV at 22 050 Hz. All eight are filled with synthesised alarm and UI tones (`tools/gen_tones.py`, no recordings); replace any file to change that sound. Format: (uncompressed, so the board needs no decoder; `sounds/README.md` has the reasons and an ffmpeg line to convert).
+There are nine named slots, each a file `sounds/<slot>.wav`, 16-bit mono WAV at 22 050 Hz. All nine are filled with synthesised alarm and UI tones (`tools/gen_tones.py`, no recordings); replace any file to change that sound. Format: (uncompressed, so the board needs no decoder; `sounds/README.md` has the reasons and an ffmpeg line to convert).
 
 | Slot | Plays | When |
 |---|---|---|
@@ -165,6 +171,7 @@ There are eight named slots, each a file `sounds/<slot>.wav`, 16-bit mono WAV at
 | `check_engine` | once | The fault-code page appears; each new stored code while it is up |
 | `link_lost` | once | The link-lost screen appears (adapter silent for 3 s) |
 | `link_restored` | once | First reply after that |
+| `high_rev` | once | The revs rise through 4000 r/min (again only after dropping below 3700). A placeholder blip: put your own `sounds/high_rev.wav` there |
 
 The list is `SOUND_SLOT_TABLE` in `firmware/logic/sound.h`; `sound_update()` decides what plays and calls `sound_play(slot)` or `sound_loop(slot)`, which each platform provides. The rule is that a sound belongs to what the driver sees:
 
@@ -172,8 +179,9 @@ The list is `SOUND_SLOT_TABLE` in `firmware/logic/sound.h`; `sound_update()` dec
 - A repeating sound runs exactly as long as its state owns the screen.
 - Sounds due at the same moment play one after the other, the most urgent first, 150 ms apart. One that has waited 2 s is dropped instead of playing late, and a more urgent sound cuts off a less urgent one still playing.
 - Sensor fault, the stored-codes reminder, pending codes, engine cold and long idle are silent.
+- `high_rev` is the one sound that belongs to no screen (see High revs above). It plays at once or not at all.
 
-`./run-sim.sh --timeline` prints when each screen and each sound starts in every scenario. The Mac simulator plays the file if it is there and otherwise stays silent, saying so once. The web simulator has the eight files built in (`./build-web.sh` embeds them), shows the slot name as it fires, and can play other files you pick from your disk (they are not uploaded or stored). The video recorder uses the Mac simulator's player. The device side is not written; the clips will go into the board's flash.
+`./run-sim.sh --timeline` prints when each screen and each sound starts in every scenario. The Mac simulator plays the file if it is there and otherwise stays silent, saying so once. The web simulator has the nine files built in (`./build-web.sh` embeds them), shows the slot name as it fires, and can play other files you pick from your disk (they are not uploaded or stored). The video recorder uses the Mac simulator's player. On the board the nine clips are inside the firmware image and play through the on-board I2S amplifier (`board/main/audio.c`, same two-voice mixing as the simulator; untested on hardware).
 
 ## Fonts
 
@@ -184,7 +192,7 @@ The list is `SOUND_SLOT_TABLE` in `firmware/logic/sound.h`; `sound_update()` dec
 
 ## Memory estimate (ESP32-S3, 8 MB PSRAM, 16 MB flash)
 
-Measured on the Mac build unless marked as an estimate. Nothing has been measured on a board.
+Measured on the Mac build unless marked as an estimate. Nothing has been measured on a board. The board build itself (7 Dec 2026, ESP-IDF v5.5.6) gives the real flash figure: the whole application image, with LVGL, WiFi, the fonts, the fault-code table and the nine sound clips (0.39 MB), is 2.17 MB, in a 6 MB application partition on the 16 MB flash.
 
 | Item | Size | Where |
 |---|---|---|
@@ -196,7 +204,7 @@ Measured on the Mac build unless marked as an estimate. Nothing has been measure
 | LVGL library with this configuration | about 300 kB (estimate) | flash |
 | ESP-IDF, WiFi and TCP stack | about 1 MB flash, 60 to 100 kB internal RAM (estimate) | both |
 
-Total: about 1.8 MB of the 8 MB PSRAM and about 2.1 MB of the 16 MB flash for the program, plus 0.4 MB for the eight sound clips. Both fit with a wide margin.
+Total: about 1.8 MB of the 8 MB PSRAM and, as built, 2.17 MB of the 16 MB flash including the sound clips (the estimate above was 2.1 MB plus 0.4 MB). Both fit with a wide margin.
 
 Risks and how to cut them:
 
@@ -213,10 +221,11 @@ Risks and how to cut them:
 
 Look inspired by the MIT-licensed [idrive7-EVAHUD](https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD). UI library: [LVGL](https://github.com/lvgl/lvgl) (MIT). No NERV logo, anime artwork, anime audio or commercial fonts are included, and none should be committed.
 
-## Hardware plan (24 Nov 2026)
+## Hardware (arrived 7 Dec 2026, nothing tested on it yet)
 
-- Screen and brain in one: a 5-inch 800x480 ESP32-S3 display board, programmed over USB-C.
-- Car data: WiFi ELM327 v1.5 adapter (PIC18F25K80 chip). The board joins the adapter's network in code at start-up. The car speaks Toyota K-line, not generic OBD-II, so the adapter gets a custom init. Test the adapter on the car with a phone app before buying anything else.
-- Sound: small speaker on the board's speaker output; clips stored in the board's flash (no SD card, see `docs/parts-2026-11-25.md`).
-- Power: ignition-switched 12 V socket.
-- Case: 3D printed, to be designed once the board is chosen.
+- Screen and brain in one: GUITION ESP32-8048S050, the version without touch. ESP32-S3, 5-inch 800x480 IPS panel, 8 MB PSRAM, 16 MB flash, programmed over USB-C. Firmware: `board/`, how to flash it: [FLASHING.md](FLASHING.md).
+- Car data: Kingbolen WiFi ELM327 v1.5 adapter. The board joins the adapter's network (name, address and port are constants in `board/main/board_config.h`). The car speaks Toyota K-line, not generic OBD-II, so the adapter gets a custom init with two fallbacks (`firmware/logic/elm327.c`). Written from the ELM327 data sheet and the research notes, unit-tested against a made-up adapter, never run against the real one or the car (the car is at the mechanic).
+- Sound: 2 W 8 Ω speaker on the board's "SPEAK" socket (MAX98357 I2S amplifier); the clips are in the firmware image. The amplifier's pins come from community pin tables, and its bit clock shares GPIO0 with the BOOT button on board versions V1.1 and later (V1.0 used GPIO19): see `board/main/board_config.h` and `board/main/audio.c`.
+- With no adapter in range the board runs the simulator's scenarios, the demo drive first, and says "DEMO DATA" at the bottom of the screen.
+- Power: ignition-switched 12 V socket, USB-A to USB-C cable.
+- Case: 3D printed, to be designed.
