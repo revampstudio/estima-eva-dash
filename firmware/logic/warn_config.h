@@ -36,6 +36,10 @@
 /* ---- engine speed ------------------------------------------------------------------ */
 #define WARN_OVERREV_ON_RPM         6000.0f   /* alarm above                                */
 #define WARN_OVERREV_OFF_RPM        5800.0f   /* clears below                               */
+#define WARN_HIGH_REV_ON_RPM        4000.0f   /* high revs: a sound cue when the revs rise
+                                                 through this (not a screen, not a level)   */
+#define WARN_HIGH_REV_REARM_RPM     3700.0f   /* ... and it can sound again once they have
+                                                 been below this                            */
 
 /* ---- intake air --------------------------------------------------------------------- */
 #define WARN_IAT_ON_C                 70.0f   /* caution at or above                        */
@@ -81,6 +85,8 @@
 #define WARN_BOOT_MIN_MS             3000u    /* boot screen stays at least this long       */
 #define WARN_BOOT_DONE_HOLD_MS        800u    /* ... and this long after the last check     */
 #define WARN_BOOT_TIMEOUT_MS        20000u    /* self-check gives up; faults take over      */
+#define WARN_HIGH_REV_FLASH_MS         400u    /* high revs: the r/min numeral goes off-white
+                                                 for this long                              */
 #define WARN_DTC_PAGE_MS             4000u    /* check-engine page: time per code           */
 #define WARN_DTC_SHOW_MIN_MS        10000u    /* the page stays this long on screen, or one
                                                  turn through every code if that is longer;

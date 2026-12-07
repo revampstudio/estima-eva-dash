@@ -3,8 +3,8 @@
 The dashboard knows **when** each sound plays; this folder holds **what** plays.
 A file with the slot's name is used; a missing slot stays silent. Replace any file to change that sound.
 
-All eight are generic alarm and UI tones synthesised from plain waveforms by `tools/gen_tones.py`
-(no recordings, no third-party audio). Only the eight slot files are committed; any other file you
+All nine are generic alarm and UI tones synthesised from plain waveforms by `tools/gen_tones.py`
+(no recordings, no third-party audio). Only the nine slot files are committed; any other file you
 drop here stays local.
 
 | Slot | Current tone | Length |
@@ -17,11 +17,13 @@ drop here stays local.
 | check_engine | pulse buzz: low 440 Hz buzz, five pulses | 1.0 s |
 | link_lost | triple beep: beep-beep-beep, pause | 1.0 s |
 | link_restored | up three: three rising notes | 0.7 s |
+| high_rev | shift blip: two quick rising square blips (a placeholder, added 7 Dec 2026 and not picked by ear) | 0.4 s |
 
-Picked by ear on 25 Nov 2026. `python3 tools/gen_tones.py out/` regenerates the 43 candidates
+Picked by ear on 25 Nov 2026. `python3 tools/gen_tones.py out/` regenerates the 46 candidates
 (needs numpy); the file names there are `<group>__<name>.wav`, and the picks above are
 `alarm__klaxon`, `warning__master_warning`, `alarm__whoop`, `alarm__pulse_buzz`,
-`alarm__triple_beep`, `link_restored__up_three`, `confirm__square_click`, `boot__power_sweep`.
+`alarm__triple_beep`, `link_restored__up_three`, `confirm__square_click`, `boot__power_sweep`,
+`high_rev__shift_blip` (the other two high-rev candidates are `high_rev__rev_zip` and `high_rev__ping`).
 
 | Slot | File | Plays | When | Suggested length |
 |---|---|---|---|---|
@@ -33,6 +35,7 @@ Picked by ear on 25 Nov 2026. `python3 tools/gen_tones.py out/` regenerates the 
 | check_engine | `sounds/check_engine.wav` | once | The fault-code page appears; and each new stored code while it is up | about 1.5 s |
 | link_lost | `sounds/link_lost.wav` | once | The link-lost screen appears (adapter silent for 3 s) | about 1 s |
 | link_restored | `sounds/link_restored.wav` | once | First reply after the link was lost | about 0.7 s |
+| high_rev | `sounds/high_rev.wav` | once | The revs rise through 4000 r/min; again only after they have dropped below 3700. Not while over-rev or cold engine over-rev is on, the link is lost, or another warning sound is playing | under 1 s |
 
 "Takes the screen" is meant literally: a sound belongs to what the driver sees. It plays when its state's
 screen appears, the first time and again if that screen comes back after more than 5 s away; a fault that is
@@ -42,6 +45,8 @@ the other, the most urgent first; one that would start more than 2 s late is dro
 The list lives in one place in the code, `firmware/logic/sound.h` (`SOUND_SLOT_TABLE`). Which rule uses
 which slot follows from the sound column of the rule table in `firmware/logic/warn_config.h`:
 rules marked "no sound" (sensor fault, fault codes stored, pending codes, engine cold, long idle) have no slot.
+`high_rev` belongs to no rule in that table: it is a cue, not a state (`WARN_HIGH_REV_ON_RPM` and
+`WARN_HIGH_REV_REARM_RPM` in the same file), and it plays at once or not at all.
 
 ## File format
 
@@ -60,14 +65,16 @@ Repeating slots are played end to end with no gap added: put the pause you want 
 
 - Mac simulator (`./run-sim.sh`): plays `sounds/<slot>.wav` if it exists, converting other WAV formats itself.
   The terminal prints every sound as it fires and says once which files are missing.
-- Web simulator (`ui/simulator-web.html`): `./build-web.sh` puts the eight files inside the page, so it has sound
+- Web simulator (`ui/simulator-web.html`): `./build-web.sh` puts the nine files inside the page, so it has sound
   with nothing else to copy; rebuild after changing a file. It shows the slot name when it fires. The file picker
   lets you try other files named by slot (`caution.wav`, `alarm.mp3`, ...); they play in the browser and are not
   uploaded or stored. A browser may stay silent until the page has been clicked or tapped once.
 - Demo video (`./run-sim.sh --record demo`): the sound track is these files, played by the same sound logic and
   the same two-voice mixer as the Mac simulator, on the recording's own clock.
-- Device: the clips go into the board's flash with the firmware (see `docs/parts-2026-11-25.md`; no SD card).
-  Not built yet, so the format above is the plan, not a tested fact.
+- Board: `./board/build.sh` links the nine files into the firmware image (no SD card); `board/main/audio.c` plays
+  them through the I2S amplifier. A file that is not 16-bit mono 22 050 Hz PCM is left out with a line in the
+  board's log, and that sound stays silent. Rebuild and flash again after changing a file. Not yet heard on the
+  real board.
 
 All players behave the same way: one voice for one-shot sounds (a new one cuts off the one still playing)
 and one for the repeating sound; when both sound at once they are added and limited to full scale.

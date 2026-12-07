@@ -1,6 +1,6 @@
-"""Synthesise the 43 candidate alarm/UI tones (16-bit mono 22 050 Hz WAV).
+"""Synthesise the 46 candidate alarm/UI tones (16-bit mono 22 050 Hz WAV).
 Usage: python3 tools/gen_tones.py OUT_DIR   (needs numpy)
-The eight in sounds/ were picked from these; see sounds/README.md."""
+The nine in sounds/ were picked from these; see sounds/README.md."""
 import numpy as np, wave, json, os, sys
 SR=22050; OUT=sys.argv[1] if len(sys.argv)>1 else "build/tones"; os.makedirs(OUT,exist_ok=True)
 def t(d): return np.arange(int(SR*d))/SR
@@ -81,6 +81,10 @@ add("confirm","blip",beep(1500,.08),"Short blip",d=.5)
 add("confirm","double_blip",cat(beep(1200,.06),sil(.05),beep(1600,.08)),"Two rising blips",d=.5)
 add("confirm","soft_chime",chime(1760,.5,.12),"Short bright chime",d=.5)
 add("confirm","square_click",beep(2500,.03,"square",.001,.005),"Hard digital click",d=.5)
+# ---------- HIGH REV (0.4 s): a cue, not a warning; added 7 Dec 2026, a placeholder to swap ----------
+add("high_rev","shift_blip",cat(beep(1568,.06,"square",.002,.004),sil(.03),beep(2093,.13,"square",.002,.02)),"Two quick rising square blips, shift-light style",d=.4)
+add("high_rev","rev_zip",env(osc(np.linspace(900,2400,int(SR*.22)),.22,"saw"),.003,.03),"Short rising saw zip",d=.4)
+add("high_rev","ping",chime(2349,.4,.09),"One bright short ping",d=.4)
 # ---------- BOOT (2.0 s) ----------
 arp=cat(*[beep(f,.12,"square") for f in (262,330,392,523,659,784)],chime(1046,.9,.4)); add("boot","arpeggio_up",arp,"Rising square arpeggio into a chime",d=2.0)
 add("boot","power_sweep",cat(env(osc(np.linspace(80,1200,int(SR*1.2))**1,1.2,"saw")*np.linspace(.2,1,int(SR*1.2)),.05,.02),chime(1200,.8,.3)),"Power-up sweep then chime",d=2.0)

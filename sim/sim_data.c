@@ -273,6 +273,8 @@ static void drive(car_data_t *c, float t)
 #define DEMO_POLL_MS      125u      /* one reply every 125 ms = 8 readings a second in total */
 #define DEMO_CRANK_S      5.6f
 #define DEMO_FIRE_S       6.6f
+#define DEMO_FLOOR0_S     21.5f     /* floored from the junction up to the open road: the high-revs cue */
+#define DEMO_FLOOR1_S     30.0f
 #define DEMO_CLIMB0_S     32.0f     /* long hill: held in 3rd gear */
 #define DEMO_CLIMB1_S     45.0f
 #define DEMO_ALT_FAIL_S   55.0f
@@ -325,7 +327,9 @@ static float demo_rpm_raw(float t)
     float v = demo_speed(t);
     float accel = demo_speed(t + 0.5f) - demo_speed(t - 0.5f);         /* km/h per second */
     bool climb = t >= DEMO_CLIMB0_S && t < DEMO_CLIMB1_S;
-    int gear = climb ? 2 : v < 22 ? 0 : v < 45 ? 1 : v < 68 ? 2 : 3;
+    bool floored = t >= DEMO_FLOOR0_S && t < DEMO_FLOOR1_S;             /* foot down: 2nd gear held to 80 km/h, */
+    int gear = climb ? 2 : v < 22 ? 0 : floored ? (v < 80 ? 1 : 2)      /* so the revs pass 4000 once           */
+             : v < 45 ? 1 : v < 68 ? 2 : 3;
     float slip = accel * 45.0f;                                        /* torque converter under load */
     slip = slip < 0 ? 0 : slip > 350 ? 350 : slip;
     if (climb) slip = 300;

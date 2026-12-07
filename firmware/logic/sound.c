@@ -109,6 +109,18 @@ void sound_update(sound_ctx_t *ctx, const warn_out_t *out, uint32_t now)
         sound_play(slot);
     }
 
+    /* --- high revs: a cue, not a state's sound. Now or never: only into silence (or over one of
+     * the low-rank sounds: boot, confirm, link restored), and never with the alarm repeating ---- */
+    if (out->high_rev && ctx->loop == SOUND_NONE && !ctx->queued &&
+        (ctx->playing_rank == RANK_IDLE || ctx->playing_rank == RANK_OTHER)) {
+        uint32_t len = sound_length_ms(SOUND_HIGH_REV);
+        if (len) {
+            ctx->playing_rank = RANK_OTHER;
+            ctx->busy_until = now + len + WARN_SOUND_GAP_MS;
+        }
+        sound_play(SOUND_HIGH_REV);
+    }
+
     ctx->seen[top] = true;
     ctx->last_seen[top] = now;
     ctx->started = true;

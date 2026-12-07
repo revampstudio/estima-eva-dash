@@ -394,6 +394,30 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
             }
         }
 
+        /* --- 4b. high revs: a sound cue each time the revs rise through the mark. Not a state: it
+         * never owns the screen and has no level. A reading that turns up already above the mark
+         * (after the self-check, a lost link or a missing value) is not a rise and makes no sound. */
+        if (fstate(ctx, c, CAR_F_RPM) == F_OK) {
+            if (!ctx->rev_judged) {
+                ctx->rev_above = c->rpm >= WARN_HIGH_REV_ON_RPM;
+            } else if (!ctx->rev_above && c->rpm >= WARN_HIGH_REV_ON_RPM) {
+                ctx->rev_above = true;
+                const bool cold_rev = ctx->rule[WARN_COLD_OVER_REV].active || ctx->rule[WARN_COLD_OVER_REV].timing;
+                if (!ctx->rule[WARN_OVER_REV].active && !cold_rev) {
+                    out->high_rev = true;
+                    ctx->rev_flash = true;
+                    ctx->rev_fired_ms = now;
+                }
+            } else if (ctx->rev_above && c->rpm < WARN_HIGH_REV_REARM_RPM) {
+                ctx->rev_above = false;
+            }
+            ctx->rev_judged = true;
+        } else {
+            ctx->rev_judged = false;
+        }
+        if (ctx->rev_flash && (uint32_t)(now - ctx->rev_fired_ms) >= WARN_HIGH_REV_FLASH_MS) ctx->rev_flash = false;
+        out->high_rev_flash = ctx->rev_flash;
+
         /* idle timer (display only; the rule's own hold time decides when it starts) */
         bool idling = warn_field_ok(c, CAR_F_RPM) && warn_field_ok(c, CAR_F_SPEED) &&
                       c->rpm > WARN_ENGINE_RUN_RPM && c->speed_kmh < WARN_IDLE_STOPPED_KMH;
@@ -403,6 +427,8 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
         /* frozen: rules keep their flags, entry timers restart when data comes back */
         for (int s = WARN_NORMAL + 1; s < WARN_STATE_COUNT; s++) ctx->rule[s].timing = false;
         ctx->idle_timing = false;
+        ctx->rev_judged = false;
+        ctx->rev_flash = false;
         out->stale = true;
         out->link_lost_ms = silent;
     }

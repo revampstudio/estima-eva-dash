@@ -660,6 +660,102 @@ static void test_sounds(void)
     CHECK(s_looping == SOUND_NONE && total_played() - before == 1 && s_played[SOUND_CONFIRM] == 2);   /* only the sensor coming back */
 }
 
+/* ------------------------------------------------------------------ 6b. high revs: a sound cue, not a state */
+
+static void test_high_rev(void)
+{
+    static sim_t s;
+    sound_ctx_t snd;
+#define REV(r, ms) do { s.car.rpm = (r); slot_tick(&s, &snd, (ms)); } while (0)
+#define CUES (s_played[SOUND_HIGH_REV])
+
+    TEST("high revs: one cue as the revs rise through 4000, nothing on screen");
+    slot_fresh(&s, &snd);
+    REV(3999, 500); CHECK(CUES == 0);
+    s.car.rpm = 4000; sim_tick(&s, 100);
+    CHECK(s.out.high_rev && s.out.high_rev_flash);
+    TOP(s, WARN_NORMAL);
+    CHECK(s.out.level == WARN_LEVEL_NONE && s.out.active == (1u << WARN_NORMAL) && s.out.sound_loop == WARN_NORMAL);
+    sound_update(&snd, &s.out, s.car.now_ms);
+    CHECK(CUES == 1);
+    sim_tick(&s, 100); CHECK(!s.out.high_rev && s.out.high_rev_flash);       /* the event lasts one tick */
+    REV(4600, 2000); CHECK(CUES == 1 && !s.out.high_rev_flash);              /* staying up there: no more */
+    TOP(s, WARN_NORMAL);
+    CHECK(total_played() == 3);                                              /* boot, confirm, the cue */
+
+    TEST("high revs: no chatter around 4000, sounds again only after dropping below 3700");
+    slot_fresh(&s, &snd);
+    REV(4050, 300); CHECK(CUES == 1);
+    for (int i = 0; i < 20; i++) { REV(3950, 100); REV(4050, 100); }         /* needle bouncing on the mark */
+    CHECK(CUES == 1);
+    REV(3700, 1000); REV(4100, 300); CHECK(CUES == 1);                       /* 3700 itself is not below */
+    REV(3699, 100);  REV(4100, 300); CHECK(CUES == 2);
+    REV(2000, 100);  REV(5000, 300); CHECK(CUES == 3);
+
+    TEST("high revs: silent while over-rev is on");
+    slot_fresh(&s, &snd);
+    REV(6500, 500); CHECK(CUES == 0 && s_looping == SOUND_ALARM);            /* straight past both marks */
+    TOP(s, WARN_OVER_REV);
+    REV(5900, 500); TOP(s, WARN_OVER_REV); CHECK(CUES == 0);
+    REV(4500, 500); TOP(s, WARN_NORMAL); CHECK(CUES == 0);                   /* falling through is not a rise */
+    REV(3000, 500); REV(4200, 500); CHECK(CUES == 1);                        /* over-rev gone: the cue is back */
+    slot_fresh(&s, &snd);
+    REV(4200, 500); REV(6100, 500); REV(5850, 300); REV(6100, 500);          /* up through 4000, then the red line twice */
+    CHECK(CUES == 1 && s_played[SOUND_HIGH_REV] == 1);
+
+    TEST("high revs: silent while cold engine over-rev is on or building up");
+    slot_fresh(&s, &snd);
+    s.car.coolant_c = 45; REV(2500, 1000); TOP(s, WARN_ENGINE_COLD);
+    REV(3500, 2000); TOP(s, WARN_COLD_OVER_REV);
+    REV(4300, 1000); CHECK(CUES == 0);                                       /* caution on screen: no cue */
+    REV(2500, 500);
+    REV(4300, 300); CHECK(CUES == 0);                                        /* inside the caution's 1 s hold */
+    slot_tick(&s, &snd, 1000); TOP(s, WARN_COLD_OVER_REV); CHECK(CUES == 0);
+    REV(2500, 500); s.car.coolant_c = 80; slot_tick(&s, &snd, 500);          /* warmed up */
+    REV(4300, 300); CHECK(CUES == 1);
+
+    TEST("high revs: silent with the link lost, during the self-check and without a reading");
+    slot_fresh(&s, &snd);
+    s.link_alive = false; slot_tick(&s, &snd, 4000); TOP(s, WARN_LINK_LOST);
+    REV(4500, 1000); CHECK(CUES == 0 && !s.out.high_rev);
+    s.link_alive = true; slot_tick(&s, &snd, 1000); TOP(s, WARN_NORMAL);
+    CHECK(CUES == 0);                                                        /* found already up there: not a rise */
+    REV(3000, 300); REV(4500, 300); CHECK(CUES == 1);
+    sim_power_on(&s); slot_reset(&snd);                                      /* power-on with the engine at 4500 */
+    s.link_alive = true; s.car.link_stage = CAR_LINK_ECU; s.car.valid = CAR_F_ALL;
+    s.car.coolant_c = 90; s.car.batt_v = 14.1f; s.car.speed_kmh = 60; s.car.throttle_pct = 30;
+    REV(3000, 1000); TOP(s, WARN_BOOT);
+    REV(4500, 1000); TOP(s, WARN_BOOT); CHECK(CUES == 0);
+    slot_tick(&s, &snd, 6000); TOP(s, WARN_NORMAL); CHECK(CUES == 0);
+    REV(3000, 300); REV(4500, 300); CHECK(CUES == 1);
+    slot_fresh(&s, &snd);                                                    /* the r/min reading drops out */
+    s.car.valid &= (uint16_t)~CAR_F_RPM; REV(4500, 500);
+    s.car.valid |= CAR_F_RPM; slot_tick(&s, &snd, 500); CHECK(CUES == 0);
+
+    TEST("high revs: never over the repeating alarm or a state's own sound");
+    slot_fresh(&s, &snd);
+    s.car.coolant_c = 112; slot_tick(&s, &snd, 3000); CHECK(s_looping == SOUND_ALARM);
+    REV(4500, 500); CHECK(CUES == 0);                                        /* coolant alarm sounding */
+    slot_fresh(&s, &snd);
+    s.car.coolant_c = 106; slot_tick(&s, &snd, 2200); CHECK(s_played[SOUND_CAUTION] == 1);
+    REV(4500, 300); CHECK(CUES == 0);                                        /* the caution tone is still playing */
+    REV(3000, 2000); REV(4500, 300); CHECK(CUES == 1);                       /* later, in silence, it plays */
+
+    TEST("high revs: the demo drive crosses 4000 once");
+    slot_reset(&snd);
+    sim_power_on(&s);
+    float peak = 0;
+    for (uint32_t t = 0; t < scenario_length_ms(SCN_DEMO); t += 100) {
+        scenario_apply(SCN_DEMO, t, &s);
+        slot_tick(&s, &snd, 100);
+        if (s.car.rpm > peak) peak = s.car.rpm;
+    }
+    CHECK(CUES == 1);
+    CHECK(peak >= WARN_HIGH_REV_ON_RPM && peak < WARN_OVERREV_ON_RPM);
+#undef REV
+#undef CUES
+}
+
 /* ------------------------------------------------------------------ 6c. fault-code meanings */
 
 static void test_dtc_table(void)
@@ -748,6 +844,7 @@ int main(void)
     test_sensor_fault();
     test_boot();
     test_sounds();
+    test_high_rev();
     test_dtc_table();
     test_scenarios();
     printf("%d tests, %d checks, %d failed\n", s_tests, s_checks, s_fails);

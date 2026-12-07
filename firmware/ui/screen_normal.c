@@ -486,7 +486,7 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
     /* RPM digits */
     if (rpm_ok) ui_text_fmt(n.rpm, "%d", round_i(car->rpm / 10.0f) * 10);
     else        ui_text_set(n.rpm, "---");
-    ui_text_col(n.rpm, rpm_ok ? v.r_col : UI_WH);
+    ui_text_col(n.rpm, rpm_ok && !out->high_rev_flash ? v.r_col : UI_WH);     /* off-white for a moment at the high-revs cue */
 
     /* lower-right tile */
     bool is_batt = strcmp(v.aux_title, "BATTERY") == 0;

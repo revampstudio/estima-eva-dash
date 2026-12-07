@@ -53,6 +53,10 @@ typedef struct {
     uint16_t     misfire_code;  /* first misfire code found, 0 if none                             */
     uint16_t     pending_code;  /* first pending code that is not also stored, 0 if none           */
     uint8_t      pending_new;   /* how many such codes                                             */
+    bool         high_rev;      /* this tick the revs rose through WARN_HIGH_REV_ON_RPM: a sound
+                                   cue only. Never set during the self-check, with the link lost,
+                                   or while over-rev or cold engine over-rev is on or building up   */
+    bool         high_rev_flash;/* ... and for WARN_HIGH_REV_FLASH_MS after it (r/min numeral accent) */
 } warn_out_t;
 
 typedef struct {
@@ -72,6 +76,10 @@ typedef struct {
     bool     codes_request;     /* warn_show_codes() was called                                    */
     warn_state_t prev_top;
     uint32_t prev_now;
+    bool     rev_judged;        /* high revs: the last tick had a usable r/min reading             */
+    bool     rev_above;         /* ... and the revs are above the mark (not yet back under re-arm) */
+    bool     rev_flash;
+    uint32_t rev_fired_ms;
 } warn_ctx_t;
 
 void warn_init(warn_ctx_t *ctx);
