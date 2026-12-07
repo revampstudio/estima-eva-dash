@@ -371,6 +371,50 @@ int ui_space_width(const lv_font_t *font)
     return lv_font_get_glyph_width(font, ' ', 0);
 }
 
+static int baseline_drop(const lv_font_t *f) { return f->line_height - f->base_line; }
+
+void ui_text_y(lv_obj_t *label, int y)
+{
+    int top = y - baseline_drop(lv_obj_get_style_text_font(label, 0));
+    if (lv_obj_get_y_aligned(label) != top) lv_obj_set_y(label, top);
+}
+
+void ui_text_font(lv_obj_t *label, const lv_font_t *font)
+{
+    const lv_font_t *old = lv_obj_get_style_text_font(label, 0);
+    if (old == font) return;
+    int base = lv_obj_get_y_aligned(label) + baseline_drop(old);
+    lv_obj_set_style_text_font(label, font, 0);
+    ui_text_y(label, base);
+}
+
+const lv_font_t *ui_text_fit(lv_obj_t *label, const char *s, const lv_font_t *const *fonts, int n, int max_w)
+{
+    int i = 0;
+    while (i < n - 1 && ui_text_width(fonts[i], s) > max_w) i++;
+    ui_text_font(label, fonts[i]);
+    ui_text_set(label, s);
+    return fonts[i];
+}
+
+int ui_split2(const lv_font_t *font, const char *s, int w1, int w2, char *l1, char *l2, size_t n)
+{
+    snprintf(l1, n, "%s", s);
+    l2[0] = '\0';
+    if (ui_text_width(font, s) <= w1) return 1;
+    /* walk the separators from the last one back: the first break that fits keeps line 1 longest */
+    for (const char *p = s + strlen(s); p > s; p--) {
+        if (strncmp(p, " // ", 4) != 0) continue;
+        snprintf(l1, n, "%.*s", (int)(p - s), s);
+        if (ui_text_width(font, l1) <= w1 && ui_text_width(font, p + 4) <= w2) {
+            snprintf(l2, n, "%s", p + 4);
+            return 2;
+        }
+    }
+    snprintf(l1, n, "%s", s);
+    return 0;
+}
+
 /* ------------------------------------------------------------------ segmented bar */
 
 typedef struct { int n, gap, lit, split, hide_from; ui_col_t a, b; } segbar_t;

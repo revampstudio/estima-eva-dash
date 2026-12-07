@@ -63,6 +63,11 @@ file(GLOB FONT_SOURCES firmware/fonts/*.c)
 add_library(dash_ui STATIC ${UI_SOURCES} ${FONT_SOURCES})
 target_link_libraries(dash_ui PUBLIC lvgl dash_logic m)
 set_source_files_properties(${UI_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
+# 480x800 portrait layouts instead of the 800x480 landscape mock-up (./run-sim.sh --portrait ...)
+option(DASH_PORTRAIT "Portrait UI, 480x800" OFF)
+if(DASH_PORTRAIT)
+  target_compile_definitions(dash_ui PUBLIC DASH_PORTRAIT=1)
+endif()
 
 # --- headless PNG exporter (no SDL) ----------------------------------------------------------
 if(NOT EMSCRIPTEN)

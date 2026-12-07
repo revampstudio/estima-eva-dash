@@ -25,6 +25,16 @@ int round_i(float v)
     return (int)(v < 0 ? v - 0.5f : v + 0.5f);
 }
 
+void status_rows(lv_obj_t *row1, lv_obj_t *row2, const char *s, const char *time)
+{
+    const lv_font_t *f = lv_obj_get_style_text_font(row1, 0);
+    int x = lv_obj_get_x_aligned(row1), tw = ui_text_width(f, time);
+    char l1[128], l2[128];
+    ui_split2(f, s, UI_W - UI_MARGIN - x, UI_W - 2 * UI_MARGIN - tw - x, l1, l2, sizeof l1);
+    ui_text_set(row1, l1);
+    ui_text_set(row2, l2);
+}
+
 void dash_ui_init(lv_obj_t *screen)
 {
     lv_obj_remove_style_all(screen);

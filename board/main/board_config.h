@@ -69,6 +69,13 @@
                                                on, no PWM: dimming is reported to whine on the speaker */
 #define LCD_BOUNCE_LINES    10              /* bounce buffer: 10 lines in internal RAM (README, "Risks") */
 
+/* Portrait builds only (./board/build.sh portrait): the board is stood on one short edge and the
+ * 480x800 picture is turned in software onto the 800x480 panel (display.c). Which edge is up:
+ *   90  the panel's LEFT edge (seen the normal, landscape way round) becomes the top:
+ *       stand the board up by turning it a quarter turn clockwise
+ *   270 the panel's RIGHT edge becomes the top: a quarter turn anticlockwise */
+#define DASH_PORTRAIT_ROTATION  270
+
 /* ------------------------------------------------------------------ speaker amplifier (MAX98357, I2S)
  * How it is wired, from the maker's schematic (sheet "Audio", board V1.0 and V1.1; a public copy:
  * https://github.com/woodif/5.0inch_ESP32-8048S050 folder 5-Schematic, commit f696cdc) and the

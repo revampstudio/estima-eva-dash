@@ -24,8 +24,8 @@
 #include "../firmware/ui/screens.h"
 #include "../firmware/logic/sound.h"
 
-#define W 800
-#define H 480
+#define W UI_W                    /* the UI's own size: 800x480, or 480x800 with DASH_PORTRAIT */
+#define H UI_H
 
 static uint16_t s_fb[W * H];            /* the framebuffer: RGB565, one full frame */
 static uint32_t s_ticks;
@@ -58,6 +58,57 @@ static int write_png(const char *path)
     fclose(f);
     lv_free(png);
     return 0;
+}
+
+/* Layout check on what is drawn now: every visible label must lie inside the margins and must not
+ * run into another visible label. Labels are compared by their ink box (cap height above the
+ * baseline to a little below it), not their line box. Prints problems; returns how many. */
+#define CHECK_MAX 160
+static int n_labels;
+static lv_obj_t *s_labels[CHECK_MAX];
+
+static void collect_labels(lv_obj_t *o)
+{
+    if (lv_obj_is_hidden(o)) return;
+    if (lv_obj_check_type(o, &lv_label_class) && n_labels < CHECK_MAX && lv_label_get_text(o)[0] && lv_obj_is_visible(o))
+        s_labels[n_labels++] = o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) collect_labels(lv_obj_get_child(o, (int32_t)i));
+}
+
+static void ink_box(lv_obj_t *l, lv_area_t *a)
+{
+    const lv_font_t *f = lv_obj_get_style_text_font(l, 0);
+    lv_obj_get_coords(l, a);
+    int base = a->y1 + f->line_height - f->base_line;
+    a->y1 = base - (f->line_height * 62) / 100;
+    a->y2 = base + f->line_height / 10;
+}
+
+static int layout_check(const char *what)
+{
+    int bad = 0;
+    n_labels = 0;
+    lv_obj_update_layout(lv_screen_active());
+    collect_labels(lv_screen_active());
+    for (int i = 0; i < n_labels; i++) {
+        lv_area_t a, b;
+        ink_box(s_labels[i], &a);
+        if (a.x1 < 0 || a.x2 >= W || a.y1 < 0 || a.y2 >= H) {
+            fprintf(stderr, "layout %s: off screen  \"%s\" x %d..%d y %d..%d\n", what, lv_label_get_text(s_labels[i]),
+                    (int)a.x1, (int)a.x2, (int)a.y1, (int)a.y2);
+            bad++;
+        }
+        for (int j = i + 1; j < n_labels; j++) {
+            ink_box(s_labels[j], &b);
+            int ow = LV_MIN(a.x2, b.x2) - LV_MAX(a.x1, b.x1), oh = LV_MIN(a.y2, b.y2) - LV_MAX(a.y1, b.y1);
+            if (ow > 1 && oh > 1) {
+                fprintf(stderr, "layout %s: \"%s\" runs into \"%s\"\n", what, lv_label_get_text(s_labels[i]),
+                        lv_label_get_text(s_labels[j]));
+                bad++;
+            }
+        }
+    }
+    return bad;
 }
 
 static void render(sim_t *sim, warn_state_t st)
@@ -172,15 +223,16 @@ static int record(sim_t *sim, scenario_t sc, const char *out)
  * measured with the real fonts. Prints the worst cases; returns how many do not fit. */
 static int dtc_check(void)
 {
-    char t[DTC_TEXT_MAX], l1[DTC_TEXT_MAX], l2[DTC_TEXT_MAX], code[6];
-    int bad = 0, one = 0, two = 0, widest = 0;
+    char t[DTC_TEXT_MAX], l1[DTC_TEXT_MAX], l2[DTC_TEXT_MAX], l3[DTC_TEXT_MAX], code[6];
+    int bad = 0, one = 0, two = 0, three = 0, widest = 0;
     for (unsigned i = 0; i < dtc_count(); i++) {
         dtc_lookup(dtc_code_at(i), t, sizeof t);
-        int lines = dtc_fit(t, l1, l2, sizeof l1);
+        int lines = dtc_fit(t, l1, l2, l3, sizeof l1);
         if (lines == 1) one++;
-        else if (lines == 2) {
-            two++;
-            int w = LV_MAX(ui_text_width(&font_bc600_20, l1), ui_text_width(&font_bc600_20, l2));
+        else if (lines >= 2) {
+            two += lines == 2;
+            three += lines == 3;
+            int w = LV_MAX(ui_text_width(&font_bc600_20, l1), LV_MAX(ui_text_width(&font_bc600_20, l2), ui_text_width(&font_bc600_20, l3)));
             if (w > widest) widest = w;
         } else {
             car_dtc_to_text(dtc_code_at(i), code);
@@ -188,8 +240,12 @@ static int dtc_check(void)
             bad++;
         }
     }
-    printf("fault-code meanings: %u in the table, %d on one line, %d on two (widest line %d of %d px), %d do not fit\n",
-           dtc_count(), one, two, widest, DTC_BOX_TEXT_W, bad);
+    if (DTC_BOX_LINES > 2)
+        printf("fault-code meanings: %u in the table, %d on one line, %d on two, %d on three (widest line %d of %d px), %d do not fit\n",
+               dtc_count(), one, two, three, widest, DTC_BOX_TEXT_W, bad);
+    else
+        printf("fault-code meanings: %u in the table, %d on one line, %d on two (widest line %d of %d px), %d do not fit\n",
+               dtc_count(), one, two, widest, DTC_BOX_TEXT_W, bad);
     return bad;
 }
 
@@ -251,6 +307,26 @@ int main(int argc, char **argv)
         }
         return bad ? 1 : 0;
     }
+    /* dash_export <dir> --stress: every state again with the widest readings (188 km/h, 6800 r/min,
+     * 120 C, 14.4 V, 9 codes), written as STRESS_<state>.png, with the layout check */
+    if (argc > 2 && strcmp(argv[2], "--stress") == 0) {
+        int issues = 0;
+        for (int st = 0; st < WARN_STATE_COUNT; st++) {
+            char path[512];
+            sim_gallery(&sim, (warn_state_t)st);
+            sim.car.speed_kmh = 188; sim.car.rpm = 6800; sim.car.coolant_c = 120; sim.car.batt_v = 14.4f;
+            if (sim.car.dtc_count > 1) sim.car.dtc_count = 9;
+            dash_ui_update(&sim.car, &sim.out);
+            s_ticks += 50;
+            lv_obj_invalidate(lv_screen_active());
+            lv_refr_now(NULL);
+            issues += layout_check(warn_state_id((warn_state_t)st));
+            snprintf(path, sizeof path, "%s/STRESS_%s.png", dir, warn_state_id((warn_state_t)st));
+            bad += write_png(path);
+        }
+        printf("stress: %d layout problems\n", issues);
+        return bad ? 1 : 0;
+    }
     for (int st = 0; st < WARN_STATE_COUNT; st++) {
         char path[512];
         render(&sim, (warn_state_t)st);
@@ -258,6 +334,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "gallery for %s ended in %s\n", warn_state_id((warn_state_t)st), warn_state_id(sim.out.top));
             bad++;
         }
+        layout_check(warn_state_id((warn_state_t)st));      /* reported, not counted as a failure */
         snprintf(path, sizeof path, "%s/%s.png", dir, warn_state_id((warn_state_t)st));
         bad += write_png(path);
         printf("wrote %s\n", path);

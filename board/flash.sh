@@ -3,14 +3,16 @@
 #   ./board/flash.sh              finds the serial port itself
 #   ./board/flash.sh /dev/cu.usbserial-110
 #   ./board/flash.sh --no-monitor [PORT]
+#   ./board/flash.sh --portrait [--no-monitor] [PORT]   the portrait image (./board/build.sh portrait)
 # Uses esptool from the ESP-IDF install if there is one, else any esptool on the PATH
 # (python3 -m pip install esptool). It does not build: ./board/build.sh does.
 set -e
 cd "$(dirname "$0")"
 MONITOR=1
-[ "$1" = "--no-monitor" ] && { MONITOR=0; shift; }
 BIN=dist/eva-dash-esp32-8048s050.bin
-[ -f "$BIN" ] || { echo "$BIN is missing: run ./board/build.sh"; exit 1; }
+[ "$1" = "--portrait" ] && { BIN=dist/eva-dash-esp32-8048s050-portrait.bin; shift; }
+[ "$1" = "--no-monitor" ] && { MONITOR=0; shift; }
+[ -f "$BIN" ] || { echo "$BIN is missing: run ./board/build.sh (with portrait for the portrait image)"; exit 1; }
 
 PORT="$1"
 if [ -z "$PORT" ]; then

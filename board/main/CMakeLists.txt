@@ -45,6 +45,14 @@ if(DASH_MODE)
   message(STATUS "Dashboard mode forced: ${DASH_MODE}")
 endif()
 
+# Portrait: the 480x800 layouts, turned onto the panel in software (display.c; which edge is up:
+# DASH_PORTRAIT_ROTATION in board_config.h).   ./board/build.sh portrait   or   idf.py -DDASH_PORTRAIT=ON build
+option(DASH_PORTRAIT "Portrait UI, 480x800, turned onto the 800x480 panel in software" OFF)
+if(DASH_PORTRAIT)
+  target_compile_definitions(${COMPONENT_LIB} PRIVATE DASH_PORTRAIT=1)
+  message(STATUS "Dashboard orientation: portrait")
+endif()
+
 # Test builds for Espressif's QEMU only (it has no LCD peripheral): see display.c
 option(DASH_NO_VSYNC "Do not wait for the panel's vertical blank (QEMU smoke test only)" OFF)
 if(DASH_NO_VSYNC)

@@ -1,5 +1,5 @@
 /* main_sdl.c - Mac simulator and, built with Emscripten, the browser simulator. The thin
- * platform layer: an 800x480 window from LVGL's official SDL driver, the keyboard, and a clock.
+ * platform layer: an 800x480 window (480x800 with DASH_PORTRAIT) from LVGL's official SDL driver, the keyboard, and a clock.
  * Everything on screen comes from firmware/ui and firmware/logic, the same code the ESP32 will run.
  *
  * Keys are listed in README.md and on screen (press H). The web page's buttons call sim_key()
@@ -23,6 +23,7 @@
 #include <SDL2/SDL.h>
 #include "lvgl.h"
 #include "../firmware/ui/dash_ui.h"
+#include "../firmware/ui/ui_kit.h"          /* UI_W, UI_H */
 #include "../firmware/logic/sound.h"
 #include "sim_data.h"
 
@@ -310,7 +311,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IOLBF, 0);
     lv_init();
     lv_tick_set_cb(SDL_GetTicks);
-    s_disp = lv_sdl_window_create(800, 480);
+    s_disp = lv_sdl_window_create(UI_W, UI_H);
     SDL_AddEventWatch(key_watch, NULL);
 
     sound_init(&s_snd);

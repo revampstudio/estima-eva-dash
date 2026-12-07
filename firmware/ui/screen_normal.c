@@ -27,6 +27,8 @@
 
 static struct {
     lv_obj_t *band_win, *band, *band_txt, *head, *head_right;
+    lv_obj_t *head_lbl, *band_txt2;     /* portrait only: the header's second row (NULL in landscape) */
+    lv_obj_t *st_txt2;                  /* portrait only: the status line's second row */
     lv_obj_t *rpmbar, *rpm_mark, *div1, *div2;
     lv_obj_t *c_val, *c_num, *c_sub1, *c_sub2;
     lv_obj_t *frame, *spd_lbl, *spd, *kmh, *rpm;
@@ -34,6 +36,14 @@ static struct {
     lv_obj_t *underline[4];
     lv_obj_t *st_line, *st_sq[5], *st_txt, *time;
 } n;
+
+/* where the builder put the parts the update moves or measures */
+static struct {
+    int rpm_x, rpm_w;                   /* RPM strip */
+    int aux_x, aux_w;                   /* lower-right (portrait: right column, lower) tile */
+    int st_x, st_x_stale;               /* status text: after one square, after five */
+    int head_w;                         /* portrait: room for the header's second row */
+} G;
 
 /* gauges glide between readings (ui_glide); numerals do not */
 static ui_glide_t g_rpm, g_temp, g_aux;
@@ -44,6 +54,7 @@ static bool s_band_snap;
 typedef struct {
     int      band;                      /* 0 = header text, 1 = caution band, 2 = alarm band */
     char     head[120];
+    int      head_cut;                  /* band: length of the "CAUTION // 注意" part, body starts 4 later */
     ui_col_t c_col, r_col;
     char     c_sub1[48], c_sub2[48];
     ui_col_t c_sub1_col, c_sub2_col;
@@ -87,8 +98,10 @@ static lv_obj_t *hline(lv_obj_t *p, int x0, int x1, int y, int width, ui_col_t c
     return ui_path(p, pts, 2, width, c);
 }
 
-void scr_normal_create(lv_obj_t *p)
+static void create_landscape(lv_obj_t *p)
 {
+    G.rpm_x = 16; G.rpm_w = 768; G.aux_x = AUX_X; G.aux_w = AUX_W; G.st_x = 38; G.st_x_stale = 112;
+
     /* header: plain text line, or a solid band */
     n.head = ui_text(p, 16, 28, UI_START, &font_bc600_22, UI_O, "");
     n.head_right = ui_text(p, 784, 28, UI_END, &font_bc600_22, UI_WH, "ESTIMA // SYSTEM");
@@ -175,6 +188,126 @@ void scr_normal_create(lv_obj_t *p)
     n.time = ui_text(p, 784, 464, UI_END, &font_bc600_20, UI_O, "");
 }
 
+/* Portrait, 480x800. Top to bottom: a two-row header (or band), the RPM strip across the full
+ * width, the speed as the hero in its bracketed frame, then two columns: the coolant arc on the
+ * left, engine speed over battery on the right; the status line (two rows) at the bottom. */
+static void create_portrait(lv_obj_t *p)
+{
+    enum {
+        M = UI_MARGIN, R = UI_W - UI_MARGIN,            /* 16 .. 464 */
+        HEAD_H = 72, HEAD_Y1 = 28, HEAD_Y2 = 61,        /* header rows (baselines) and band height */
+        RPM_Y = 80, RPM_H = 32,
+        FR_X0 = M, FR_X1 = R, FR_Y0 = 151, FR_Y1 = 389, /* speed frame: outer edge of the brackets */
+        COL_Y = 420,                                    /* tile titles */
+        PCX = 120, PCY = 546, PCR = 88,                    /* coolant arc */
+        RX = 236,                                       /* right column */
+        SUB_Y = 674,                                    /* the two caption rows of both columns */
+        ST_Y = 720,                                     /* status rule */
+    };
+    G.rpm_x = M; G.rpm_w = R - M; G.aux_x = RX; G.aux_w = R - RX; G.st_x = 38; G.st_x_stale = 112;
+    G.head_w = R - M;
+
+    /* header: row 1 "SYSTEM STATUS" + name, row 2 the message; the band covers both rows */
+    n.head_lbl = ui_text(p, M, HEAD_Y1, UI_START, &font_bc600_22, UI_O, "");
+    n.head_right = ui_text(p, R, HEAD_Y1, UI_END, &font_bc600_22, UI_WH, "ESTIMA // SYSTEM");
+    n.head = ui_text(p, M, HEAD_Y2, UI_START, &font_bc600_26, UI_O, "");
+    n.band_win = ui_reveal(p, 0, 0, UI_W, HEAD_H, UI_REVEAL_WIPE, false);
+    n.band = ui_rect(n.band_win, 0, 0, UI_W, HEAD_H, UI_O);
+    n.band_txt = ui_text(n.band_win, M, HEAD_Y1, UI_START, &font_bc600_26, UI_K, "");
+    ui_text(n.band_win, R, HEAD_Y1, UI_END, &font_bc600_26, UI_K, "ESTIMA // SYSTEM");
+    n.band_txt2 = ui_text(n.band_win, M, HEAD_Y2, UI_START, &font_bc600_26, UI_K, "");
+
+    /* RPM strip: the same 35 segments of 200 r/min, scale underneath. There is no room for both
+     * "6" and "7 x1000 r/min" at this width, so the red "6" gives way: its tick stays. */
+    n.rpmbar = ui_segbar(p, M, RPM_Y, R - M, RPM_H, RPM_N, 3, UI_O, UI_R, RPM_RED_FROM);
+    for (int k = 0; k <= 7; k++) {
+        float x = (float)M + (float)(R - M) * k / 7.0f;
+        int lx = round_i(x) + (k == 7 ? -1 : k == 0 ? 1 : 0);
+        ui_col_t c = k >= 6 ? UI_R : UI_O;
+        ui_rect(p, lx - 1, RPM_Y + RPM_H + 3, 2, 6, c);
+        if (k == 7)     ui_text(p, R - 6, RPM_Y + RPM_H + 24, UI_END, &font_bc600_14, c, "7 x1000 r/min");
+        else if (k < 6) {
+            char t[4];
+            snprintf(t, sizeof t, "%d", k);
+            ui_text(p, k == 0 ? M + 6 : round_i(x + 6), RPM_Y + RPM_H + 24, UI_START, &font_bc600_14, c, t);
+        }
+    }
+    n.rpm_mark = ui_rect(p, 0, RPM_Y - 4, 2, RPM_H + 8, UI_WH);
+    n.div1 = hline(p, M, R - 1, RPM_Y + RPM_H + 31, 1, UI_O);
+
+    /* speed: the hero, in the bracketed frame */
+    const lv_point_t frame[5] = { { FR_X0 + 7, FR_Y0 + 7 }, { FR_X1 - 8, FR_Y0 + 7 }, { FR_X1 - 8, FR_Y1 - 7 },
+                                  { FR_X0 + 7, FR_Y1 - 7 }, { FR_X0 + 7, FR_Y0 + 7 } };
+    n.frame = ui_path(p, frame, 5, 1, UI_O);
+    const int16_t br[8][4] = {
+        { FR_X0, FR_Y0, 21, 3 }, { FR_X0, FR_Y0, 3, 21 },   { FR_X1 - 21, FR_Y0, 21, 3 }, { FR_X1 - 3, FR_Y0, 3, 21 },
+        { FR_X0, FR_Y1 - 3, 21, 3 }, { FR_X0, FR_Y1 - 21, 3, 21 },   { FR_X1 - 21, FR_Y1 - 3, 21, 3 }, { FR_X1 - 3, FR_Y1 - 21, 3, 21 } };
+    for (int i = 0; i < 8; i++) ui_rect(p, br[i][0], br[i][1], br[i][2], br[i][3], UI_O);
+    n.spd_lbl = ui_text(p, FR_X0 + 21, FR_Y0 + 35, UI_START, &font_bc600_20, UI_O, "CURRENT SPEED");
+    ui_text(p, FR_X0 + 21, FR_Y0 + 59, UI_START, &font_jp_18, UI_O, "速度");
+    n.kmh = ui_text(p, FR_X1 - 22, FR_Y0 + 35, UI_END, &font_bc600_26, UI_WH, "km/h");
+    n.spd = ui_text(p, UI_W / 2, FR_Y1 - 51, UI_MIDDLE, &font_bc600_176, UI_WH, "");
+    ui_text(p, FR_X0 + 21, FR_Y1 - 19, UI_START, &font_bc600_16, UI_O, "ESTIMA ACR30W");
+    ui_text(p, FR_X1 - 22, FR_Y1 - 19, UI_END, &font_bc600_16, UI_O, "2AZ-FE");
+
+    /* left column: coolant arc gauge 40..120 C, outer zone orange 105..110, red 110..120 */
+    title(p, M, COL_Y, "COOLANT", "冷却水温", NULL);
+    ui_arc(p, PCX, PCY, PCR, 2, UI_O, A0, A0 + SWEEP);
+    ui_arc(p, PCX, PCY, PCR + 12, 4, UI_O, temp_angle(WARN_COOLANT_CAUTION_ON_C), temp_angle(WARN_COOLANT_ALARM_ON_C));
+    ui_arc(p, PCX, PCY, PCR + 12, 4, UI_R, temp_angle(WARN_COOLANT_ALARM_ON_C), A0 + SWEEP);
+    n.c_val = ui_arc(p, PCX, PCY, PCR, 14, UI_O, A0, A0);
+    n.c_num = ui_text(p, PCX, PCY + 28, UI_MIDDLE, &font_bc600_92, UI_O, "");
+    ui_text(p, PCX, PCY + 72, UI_MIDDLE, &font_bc600_24, UI_O, DEGC);
+    ui_text(p, PCX - 79, PCY + 88, UI_MIDDLE, &font_bc600_14, UI_O, "40");
+    ui_text(p, PCX + 79, PCY + 88, UI_MIDDLE, &font_bc600_14, UI_R, "120");
+    n.c_sub1 = ui_text(p, M, SUB_Y, UI_START, &font_bc600_18, UI_G, "");
+    n.c_sub2 = ui_text(p, M, SUB_Y + 22, UI_START, &font_bc600_18, UI_R, "");
+
+    /* right column, upper: RPM digits */
+    title(p, RX, COL_Y, "ENGINE", "回転数", NULL);
+    n.rpm = ui_text(p, R - 52, COL_Y + 68, UI_END, &font_bc600_72, UI_O, "");
+    ui_text(p, R - 44, COL_Y + 68, UI_START, &font_bc600_20, UI_O, "r/min");
+    n.div2 = hline(p, RX, R - 1, COL_Y + 88, 1, UI_O);
+
+    /* right column, lower: battery (or the value a caution is about) */
+    const int ay = COL_Y + 114;
+    n.aux_title = title(p, RX, ay, "BATTERY", "電圧", &n.aux_jp);
+    n.aux_num = ui_text(p, R - 52, ay + 66, UI_END, &font_bc600_72, UI_O, "");
+    n.aux_unit = ui_text(p, R - 44, ay + 66, UI_START, &font_bc600_28, UI_O, "V");
+    n.aux_bar = ui_segbar(p, RX, ay + 82, R - RX, 18, AUX_N, 3, UI_O, UI_O, 0);
+    for (int i = 0; i < 2; i++) n.aux_mark[i] = ui_rect(p, 0, ay + 78, 2, 26, UI_R);
+    n.aux_lab[0] = ui_text(p, RX, ay + 120, UI_START, &font_bc600_14, UI_O, "");
+    n.aux_lab[1] = ui_text(p, RX, ay + 120, UI_MIDDLE, &font_bc600_14, UI_R, "");
+    n.aux_lab[2] = ui_text(p, RX, ay + 120, UI_MIDDLE, &font_bc600_14, UI_R, "");
+    n.aux_lab[3] = ui_text(p, R, ay + 120, UI_END, &font_bc600_14, UI_O, "");
+    n.aux_sub1 = ui_text(p, RX, SUB_Y, UI_START, &font_bc600_18, UI_G, "");
+    n.aux_sub2 = ui_text(p, RX, SUB_Y + 22, UI_START, &font_bc600_18, UI_O, "");
+
+    /* link lost: dashed underline under each held value */
+    const int16_t ul[4][3] = { { PCX - 60, PCX + 60, PCY + 42 }, { UI_W / 2 - 80, UI_W / 2 + 80, FR_Y1 - 37 },
+                               { R - 172, R - 52, COL_Y + 77 }, { R - 172, R - 52, ay + 74 } };
+    for (int i = 0; i < 4; i++) {
+        n.underline[i] = hline(p, ul[i][0], ul[i][1], ul[i][2], 3, UI_O);
+        ui_path_dashed(n.underline[i], true);
+    }
+
+    /* status line: two rows, the time at the end of the second */
+    n.st_line = hline(p, M, R - 1, ST_Y, 1, UI_G);
+    for (int q = 0; q < 5; q++) {
+        n.st_sq[q] = ui_rect(p, M + q * 18, ST_Y + 16, 12, 12, UI_G);
+        ui_blink_add(n.st_sq[q], UI_BLINK_SLOW_MS, (uint16_t)((UI_BLINK_SLOW_MS - 200 * q) % UI_BLINK_SLOW_MS));
+    }
+    n.st_txt = ui_text(p, G.st_x, ST_Y + 28, UI_START, &font_bc600_20, UI_G, "");
+    n.st_txt2 = ui_text(p, G.st_x, ST_Y + 54, UI_START, &font_bc600_20, UI_G, "");
+    n.time = ui_text(p, R, ST_Y + 54, UI_END, &font_bc600_20, UI_O, "");
+}
+
+void scr_normal_create(lv_obj_t *p)
+{
+    if (DASH_PORTRAIT) create_portrait(p);
+    else               create_landscape(p);
+}
+
 /* ------------------------------------------------------------------ what to show */
 
 static void aux_battery(vm_t *v, const car_data_t *car)
@@ -216,8 +349,10 @@ static void band(vm_t *v, int level, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(body, sizeof body, fmt, ap);
     va_end(ap);
+    const char *lv = level == 2 ? "WARNING // 警告" : "CAUTION // 注意";
     v->band = level;
-    snprintf(v->head, sizeof v->head, "%s // %s", level == 2 ? "WARNING // 警告" : "CAUTION // 注意", body);
+    v->head_cut = (int)strlen(lv);
+    snprintf(v->head, sizeof v->head, "%s // %s", lv, body);
 }
 
 static void build(vm_t *v, const car_data_t *car, const warn_out_t *out)
@@ -448,8 +583,21 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
     bool head_seen = v.band == 0 || ui_reveal_busy(n.band_win);
     ui_show(n.head, head_seen);
     ui_show(n.head_right, head_seen);
-    if (v.band) { ui_rect_col(n.band, v.band == 2 ? UI_R : UI_O); ui_text_set(n.band_txt, v.head); }
-    else        ui_text_set(n.head, v.head);
+    if (n.head_lbl) ui_show(n.head_lbl, head_seen);
+    if (v.band) ui_rect_col(n.band, v.band == 2 ? UI_R : UI_O);
+    if (!n.band_txt2) {                 /* landscape: one line */
+        if (v.band) ui_text_set(n.band_txt, v.head);
+        else        ui_text_set(n.head, v.head);
+    } else {                            /* portrait: "CAUTION // 注意" or "SYSTEM STATUS" above the message */
+        static const lv_font_t *const row2[] = { &font_bc600_26, &font_bc600_24, &font_bc600_22 };
+        const char *colon = strstr(v.head, ": ");
+        int cut = v.band ? v.head_cut : colon ? (int)(colon - v.head) : 0;
+        const char *msg = v.band ? v.head + cut + 4 : colon ? colon + 2 : v.head;
+        char first[48];
+        snprintf(first, sizeof first, "%.*s", cut, v.head);
+        ui_text_set(v.band ? n.band_txt : n.head_lbl, first);
+        ui_text_fit(v.band ? n.band_txt2 : n.head, msg, row2, 3, G.head_w);
+    }
 
     /* RPM strip */
     bool rpm_ok = !(miss & CAR_F_RPM);
@@ -457,7 +605,7 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
     ui_segbar_set_value(n.rpmbar, ui_glide(&g_rpm, rpm_to, g_ms) / 200.0f);
     ui_segbar_hide_lit_from(n.rpmbar, v.rpm_blink && !ui_blink_on(car->now_ms, UI_BLINK_FAST_MS, still) ? RPM_RED_FROM : -1);
     ui_show(n.rpm_mark, v.rpm_mark > 0);
-    if (v.rpm_mark > 0) lv_obj_set_x(n.rpm_mark, round_i(16.0f + 768.0f * v.rpm_mark / RPM_MAX) - 1);
+    if (v.rpm_mark > 0) lv_obj_set_x(n.rpm_mark, round_i((float)G.rpm_x + (float)G.rpm_w * v.rpm_mark / RPM_MAX) - 1);
     ui_path_dashed(n.div1, stale);
     ui_path_dashed(n.div2, stale);
 
@@ -498,7 +646,7 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
     }
     ui_text_set(n.aux_title, v.aux_title);
     ui_text_set(n.aux_jp, v.aux_jp);
-    ui_text_x(n.aux_jp, AUX_X + title_gap(v.aux_title));
+    ui_text_x(n.aux_jp, G.aux_x + title_gap(v.aux_title));
     ui_text_set(n.aux_num, v.aux_val);
     ui_text_col(n.aux_num, v.aux_col);
     ui_text_set(n.aux_unit, v.aux_unit);
@@ -509,7 +657,7 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
     g_temp_ms = UI_ANIM_GLIDE_SLOW_MS;
     for (int i = 0; i < 2; i++) {
         bool on = i < v.aux_marks;
-        int mx = AUX_X + round_i(AUX_W * (v.aux_mark[i] - v.aux_min) / span);
+        int mx = G.aux_x + round_i(G.aux_w * (v.aux_mark[i] - v.aux_min) / span);
         ui_show(n.aux_mark[i], on);
         ui_show(n.aux_lab[1 + i], on);
         if (on) { lv_obj_set_x(n.aux_mark[i], mx - 1); ui_text_x(n.aux_lab[1 + i], mx); }
@@ -526,8 +674,15 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
         ui_rect_col(n.st_sq[q], st_col);
         ui_show(n.st_sq[q], q == 0 || stale);
     }
-    ui_text_x(n.st_txt, stale ? 112 : 38);
-    ui_text_set(n.st_txt, v.st);
+    int st_x = stale ? G.st_x_stale : G.st_x;
+    ui_text_x(n.st_txt, st_x);
     ui_text_col(n.st_txt, st_col);
+    if (!n.st_txt2) {
+        ui_text_set(n.st_txt, v.st);
+    } else {                            /* portrait: breaks at a "//" onto the second row, before the time */
+        ui_text_x(n.st_txt2, st_x);
+        ui_text_col(n.st_txt2, st_col);
+        status_rows(n.st_txt, n.st_txt2, v.st, v.time);
+    }
     ui_text_set(n.time, v.time);
 }
