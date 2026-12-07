@@ -1,7 +1,7 @@
 /* test_elm.c - unit tests of the ELM327 reply parser and the init / poll sequence
  * (firmware/logic/elm327.c). No sockets, no ESP-IDF.  Run:  ./run-tests.sh
  *
- * Where the replies come from: nothing here was recorded from Mitchell's adapter or car; neither
+ * Where the replies come from: nothing here was recorded from the owner's adapter or car; neither
  * has been connected yet. The strings follow the reply formats in the ELM327 data sheet (v1.4b /
  * v1.5 command set: "SEARCHING...", "BUS INIT: ...OK", "NO DATA", "?", "STOPPED", the '>' prompt)
  * and the ISO 14230 frame layout in docs/RESEARCH-2026-11-10.md. Replace or add to them with real

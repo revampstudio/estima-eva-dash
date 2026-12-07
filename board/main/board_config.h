@@ -65,14 +65,28 @@
 /* D0..D15 as esp_lcd wants them: blue 0-4, green 0-5, red 0-4 (RGB565, blue in the low bits).
  * If red and blue come out swapped on the real panel, swap the first five with the last five. */
 #define LCD_GPIO_DATA       { 8, 3, 46, 9, 1,   5, 6, 7, 15, 16, 4,   45, 48, 47, 21, 14 }
-#define LCD_GPIO_BACKLIGHT  2               /* high = on. Kept fully on: dimming it by PWM is
-                                               reported to put a whine on the speaker */
+#define LCD_GPIO_BACKLIGHT  2               /* high = on (enable pin of the LED driver U5). Kept fully
+                                               on, no PWM: dimming is reported to whine on the speaker */
 #define LCD_BOUNCE_LINES    10              /* bounce buffer: 10 lines in internal RAM (README, "Risks") */
 
-/* ------------------------------------------------------------------ speaker amplifier (MAX98357, I2S) */
+/* ------------------------------------------------------------------ speaker amplifier (MAX98357, I2S)
+ * How it is wired, from the maker's schematic (sheet "Audio", board V1.0 and V1.1; a public copy:
+ * https://github.com/woodif/5.0inch_ESP32-8048S050 folder 5-Schematic, commit f696cdc) and the
+ * MAX98357A data sheet in the same package (4-Driver_IC_Data_Sheet):
+ *  - DIN, LRCLK and BCLK go straight to GPIO17, GPIO18 and GPIO0 (0 ohm links R21, R22, R23).
+ *    V1.0 boards have BCLK on GPIO19 instead. GPIO0 also has the BOOT button and a 10 k pull-up (R2).
+ *  - SD_MODE (shutdown) is NOT on a GPIO: 1 M (R24) to the 5 V rail, which against the chip's own
+ *    100 k pull-down gives about 0.45 V: always on, playing the mean of left and right.
+ *  - GAIN is tied to ground (12 dB). The chip is fed from the 5 V rail, i.e. the USB supply.
+ *  - Data sheet: the chip goes to standby (output stage off, high impedance) when BCLK stops;
+ *    LRCLK must not stop while BCLK runs; wake-up takes 7.5 ms at most; LRCLK rates of 11.025,
+ *    12, 22.05 and 24 kHz are not supported (so audio.c sends 44.1 kHz). */
 #define I2S_GPIO_DOUT       17
 #define I2S_GPIO_LRCLK      18
 #define I2S_GPIO_BCLK       0               /* board V1.1 and later. A V1.0 board uses 19: change it here */
+#define AMP_SD_GPIO         (-1)            /* -1: SD_MODE is not on a GPIO (the board as built). Only if
+                                               the board is modified (FLASHING.md, "Speaker noise"): the
+                                               GPIO wired to SD_MODE; low = amplifier off, high = on */
 #define AUDIO_VOLUME_PCT    100             /* 0..100, applied to the clips in software */
 
 /* ------------------------------------------------------------------ BOOT button

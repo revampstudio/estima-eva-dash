@@ -14,6 +14,7 @@ uint32_t display_frames(void);              /* frames LVGL has finished since st
 
 /* ---- audio.c: the eight-and-one clips in flash, through the I2S amplifier. It also provides
  * sound_play(), sound_loop() and sound_length_ms() for firmware/logic/sound.c. */
+void audio_quiet_early(void);       /* amplifier inputs to rest; call first thing in app_main */
 esp_err_t audio_init(void);
 /* The BOOT button shares its pin with the amplifier's bit clock (board_config.h). */
 bool audio_button_pressed(void);

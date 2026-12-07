@@ -30,3 +30,6 @@ CONFIG_LV_CONF_SKIP=n
 # Log on UART0, which is the board's USB-C socket (CH340 USB-serial chip)
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# No folder names of the build machine inside the image
+CONFIG_APP_REPRODUCIBLE_BUILD=y

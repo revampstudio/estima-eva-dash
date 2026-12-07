@@ -1,4 +1,4 @@
-/* main.c - firmware for Mitchell's "Eva" dashboard on the GUITION ESP32-8048S050.
+/* main.c - firmware for the "Eva" dashboard on the GUITION ESP32-8048S050.
  * NOT TESTED ON HARDWARE (7 Dec 2026): it compiles, and the logic it runs is the simulator's,
  * but no board has run it yet.
  *
@@ -165,6 +165,7 @@ static void tick(lv_timer_t *t)
 
 void app_main(void)
 {
+    audio_quiet_early();        /* before anything else: the amplifier's inputs at rest (audio.c) */
     ESP_LOGI(TAG, "Estima Eva dashboard, board firmware (untested on hardware). Mode: %s",
              DASH_MODE == DASH_MODE_DEMO ? "demo only" : DASH_MODE == DASH_MODE_CAR ? "car only" : "auto");
 

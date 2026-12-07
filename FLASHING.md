@@ -35,6 +35,8 @@ With no OBD adapter in range, which is the case on a desk:
 | 75 s | Normal again | `link_restored`: three rising notes |
 | 79 s | Starts again from the self-check | |
 
+**Between sounds the speaker should be completely silent**: no hiss, hum, buzz or ticking, from the moment the board gets power, and no click or pop where a sound starts or stops. If it is not, see "Speaker noise" below.
+
 These times are the simulator's (`./run-sim.sh --timeline 7`); the board runs the same code on the same data, so `./run-sim.sh 7` on the Mac or `ui/demo-drive.mp4` shows what the board should be doing.
 
 The log (115200 baud) should start like this, and then print one status line every 10 s:
@@ -81,7 +83,7 @@ The BOOT button shares its pin (GPIO0) with the speaker amplifier's clock on thi
 Port: the board's USB-C socket goes to a CH340 USB-serial chip (per the community pin tables), so it should appear as `/dev/cu.usbserial-XXXX` (or `/dev/cu.wchusbserial*` with WCH's own driver), not as `/dev/cu.usbmodem*`. `ls /dev/cu.*` before and after plugging in shows which. macOS has had a CH340 driver built in since 10.14.
 
 ```
-cd /Volumes/data/Developer/projects/estima-eva-dash
+cd estima-eva-dash                        # the repo folder
 
 ./board/flash.sh                          # flash the ready-made image, then show the log
 ./board/flash.sh /dev/cu.usbserial-110    # the same, naming the port
@@ -94,7 +96,7 @@ cd /Volumes/data/Developer/projects/estima-eva-dash
 By hand, with the toolchain loaded:
 
 ```
-. board/env.sh                                    # ESP-IDF v5.5.6 from /Volumes/data/esp
+. board/env.sh                                    # ESP-IDF v5.5.6 from your ESP-IDF folder (Toolchain, below)
 cd board
 idf.py build
 idf.py -p /dev/cu.usbserial-110 flash monitor     # Ctrl-] leaves the monitor
@@ -107,8 +109,8 @@ Not tested: the laptop was offline when this was written. It needs only Python a
 Get the image onto the laptop, either way:
 
 ```
-# on the Mac, over Tailscale (put the laptop's Tailscale name in place of LAPTOP):
-scp /Volumes/data/Developer/projects/estima-eva-dash/board/dist/eva-dash-esp32-8048s050.bin LAPTOP:~/
+# on the Mac, in the repo folder, over the network (put your Linux laptop's name in place of LAPTOP):
+scp board/dist/eva-dash-esp32-8048s050.bin LAPTOP:~/
 
 # or on the laptop, from GitHub (private repo, needs a logged-in gh or git):
 git clone --branch board-firmware --depth 1 https://github.com/revampstudio/estima-eva-dash.git
@@ -174,8 +176,56 @@ If the picture is steady but animations are slow, see README "Demo drive and the
 1. Is the speaker plug fully in the socket marked SPEAK? The plug fit was never measured (parts list).
 2. Look at the board's silk-screen for its version. **V1.0** boards use GPIO19 for the amplifier's clock, and some are said to have no amplifier chip fitted at all. For V1.0 set `I2S_GPIO_BCLK` to 19 in `board/main/board_config.h`, rebuild, flash.
 3. The amplifier pins (17, 18, 0) are from community pin tables, not from GUITION. If the version is V1.1 or later and it is still silent, send the log and a photo of the back of the board.
-4. Quiet rather than silent: `AUDIO_VOLUME_PCT` is already 100; owners of the sister boards report the on-board amplifier is not loud. A crackle at start-up before the first sound has also been reported.
+4. Quiet rather than silent: `AUDIO_VOLUME_PCT` is already 100; owners of the sister boards report the on-board amplifier is not loud.
 The firmware runs normally without sound.
+
+**Speaker noise when nothing is playing.** See the next section.
+
+## Speaker noise
+
+The speaker should be silent whenever no sound is playing. A new board is reported to make a noise with the speaker plugged in even with its factory software, so this firmware does what software can; none of it has been heard on a board yet.
+
+How the amplifier is wired (maker's schematic, sheet "Audio", and the MAX98357A data sheet; links in "Where the pin numbers come from"):
+
+- The chip is a MAX98357. Its data, word-clock and bit-clock inputs go straight to GPIO17, GPIO18 and GPIO0.
+- Its shutdown pin (SD_MODE) is **not connected to any GPIO**. It is tied to the 5 V rail through a 1 M resistor (R24), so the chip is always enabled. Firmware cannot switch it off.
+- What firmware can use is the chip's standby: it turns its output stage off by itself whenever the bit clock stops.
+- The chip is powered straight from the 5 V rail, that is, from whatever feeds the USB socket.
+
+What the firmware now does:
+
+- At rest the clocks are stopped (amplifier in standby), the data and word-clock pins are driven low so they do not float, and the bit-clock pin is held high by the board's own resistor. This is set at the very start of the bootloader, again as the first line of the application, and after every sound.
+- Sounds are sent at 44.1 kHz. They were sent at 22.05 kHz before, a rate the data sheet says the chip does not support; that alone may have caused noise.
+- Each sound starts after 12 ms of digital silence (the chip needs up to 7.5 ms to wake) and the clocks stop only after the last sample has played out. Every start, end and cut-off is faded over 5 ms, so there is no click.
+- The backlight is not dimmed by PWM (PWM dimming is reported to whine on these boards). It is simply on. So there is no backlight frequency to change.
+
+What firmware cannot do:
+
+- **The first moment after power-on or RESET.** The chip's built-in ROM runs first and cannot be changed. From the emulator's timings this is roughly 0.05 to 0.1 s (not measured on the board), during which GPIO17 and GPIO18 float. A short tick or scratch in that moment is possible. The same goes for the whole time the board sits in download mode or is held in reset.
+- **Noise that comes in through the 5 V supply or the wiring** (hum, buzz that changes with the cable or charger).
+- **Switching the amplifier fully off.** That needs the SD_MODE change below.
+
+What to listen for after flashing this version, with the speaker plugged in:
+
+1. At plug-in: at most a brief tick, then silence.
+2. The `boot` sound plays cleanly, with no click at its start or end.
+3. Between sounds, ear close to the speaker: silence.
+4. Hold BOOT for two seconds while it is noisy (not during RESET). Holding it ties the amplifier's clock pin to ground. Does the noise stop while it is held?
+
+If it is still noisy, tell us:
+
+- **What kind of noise:** hiss, hum, buzz, whine, ticking, or crackle.
+- **When:** (a) at plug-in, before the screen lights; (b) while it starts up, in the first second or two; (c) all the time while the screen is on and nothing plays; (d) only just before, during or after a sound.
+- Whether holding BOOT changes it, whether it changes with what is on the screen, and whether a different USB supply changes it.
+- The board version printed on the back (V1.0, V1.1, ...).
+
+Hardware fixes, cheapest first:
+
+1. **A different 5 V supply and cable.** Try a phone charger or power bank instead of the Mac or a hub (and the other way round). Costs nothing. If the noise changes, it is supply noise.
+2. **Power through the board's 4-pin power socket** instead of USB, from a clean 5 V supply, if USB proves noisy.
+3. **Two 10 k resistors**, from GPIO17 to GND and from GPIO18 to GND. Both pins and GND are on the board's small expansion sockets, so this can be a plug-in lead with no soldering on the board. They hold the amplifier's inputs low while the chip is in reset or in its ROM, which closes the gap firmware cannot reach.
+4. **Take SD_MODE under control** (fine soldering). Remove R24 (1 M, next to the amplifier) and run a wire from the SD_MD pad to a free GPIO on an expansion socket. With R24 gone the chip's own pull-down keeps the amplifier fully off from power-on until the firmware turns it on for a sound. Then set `AMP_SD_GPIO` in `board/main/board_config.h` to that GPIO and rebuild. Removing R24 and wiring nothing mutes the speaker for good.
+5. If the amplifier itself hisses while a sound plays: a resistor of 10 to 22 ohm in series with the speaker makes everything quieter, hiss included.
 
 **The button does nothing.** Short press only does something when a fault code is stored; try a long press in demo mode. If a long press does nothing either, the log line `dash: button: ...` is missing: send the log.
 
@@ -195,7 +245,7 @@ The firmware runs normally without sound.
 | Whole firmware starting up, demo drive, sound decisions, memory | Ran in Espressif's QEMU (emulated ESP32-S3 with 8 MB PSRAM), in a test build that does not wait for the panel. Two demo loops, no crash, same screen and sound order as the simulator |
 | Panel pins and timings, backlight | From a maintained board definition. **Not tested on hardware** |
 | Tear-free double buffering with bounce buffers, real frame rate | **Not tested**; QEMU has no LCD peripheral |
-| Speaker: amplifier pins, volume, the shared BOOT / clock pin | Pins from community tables. **Not tested**; nothing has been heard |
+| Speaker: amplifier pins, volume, the shared BOOT / clock pin, silence between sounds | Pins from the maker's schematic and community tables. **Not tested**; nothing has been heard |
 | BOOT button | **Not tested** (in QEMU the pin reads low for ever, which the firmware now ignores) |
 | WiFi join, TCP link to the adapter, reconnect back-off | Compiles. **Not tested**: no adapter was connected |
 | Anything in the car | **Not tested**; the car is at the mechanic |
@@ -207,6 +257,7 @@ No pin was guessed. They are all in `board/main/board_config.h`, with these sour
 
 - **Panel (16 data pins, HSYNC 39, VSYNC 41, DE 40, PCLK 42, backlight 2, 16 MHz, porches 8/4/8):** the PlatformIO board definition `esp32-8048S050N.json` in [rzeldent/platformio-espressif32-sunton](https://github.com/rzeldent/platformio-espressif32-sunton) (commit e49cbfe, read 7 Dec 2026), used by [rzeldent/esp32-smartdisplay](https://github.com/rzeldent/esp32-smartdisplay), whose `lvgl_panel_st7262_par.c` passes them to the same ESP-IDF call this firmware uses (`esp_lcd_new_rgb_panel`), in the same order. The [ESP3D-TFT page for this board](https://esp3d.io/esp3d-tft/version_1x/hardware/esp32-s3/sunton-50-8048/) lists the same pins.
 - **Speaker amplifier (data 17, word clock 18, bit clock 0; bit clock 19 on V1.0):** not in the rzeldent definition, which has no audio. From the ESP3D-TFT page above ("GPIO 0: BOOT_BTN / I2S_BCLK (v1.1)", "GPIO 19: I2S_BCLK (v1.0)"), the [espboards.dev pin table](https://www.espboards.dev/esp32/cyd-esp32-8048s050/), and [working ESPHome configs for the 7-inch sister board](https://community.home-assistant.io/t/sunton-esp32-8048s70c-voice-assistant/872157) on board versions 1.3 and 1.4. This is the less certain half of the pin map.
+- **Amplifier wiring (SD_MODE through 1 M to 5 V, GAIN to ground, supply from 5 V, the 0 ohm links, the 10 k pull-up on GPIO0):** the maker's schematic for board V1.0 and V1.1, sheet "Audio", and the MAX98357A data sheet (standby when the bit clock stops, 7.5 ms wake-up, supported sample rates), both in the maker's download package; a public copy is [woodif/5.0inch_ESP32-8048S050](https://github.com/woodif/5.0inch_ESP32-8048S050), folders `5-Schematic` and `4-Driver_IC_Data_Sheet` (commit f696cdc). The schematic was read by eye from an image; R24 was not measured.
 - **USB:** CH340 serial chip on UART0, from the same pages. The firmware logs there.
 
 The drivers are Espressif's: `esp_lcd` RGB panel driver and the I2S standard-mode driver from ESP-IDF, and the `espressif/esp_lvgl_port` component (2.9.2) for LVGL's task, tick and vsync-synchronised flush. LVGL is the repo's pinned submodule (v9.6.0), the same source the simulator builds, configured by `board/main/lv_conf.h`.
@@ -215,8 +266,8 @@ The drivers are Espressif's: `esp_lcd` RGB panel driver and the I2S standard-mod
 
 - Toolchain: ESP-IDF v5.5.6, GCC 14.2.0 (crosstool-NG esp-14.2.0_20260121), esptool 4.14.0, Python 3.14.7, on macOS arm64.
 - Result: no errors, no warnings (whole build, including LVGL and ESP-IDF).
-- Application image `eva_dash.bin`: 2,169,808 bytes (2.17 MB). That is 13 % of the 16 MB flash and 34 % of its 6 MB partition. Of it, 1.17 MB is data (fonts 0.6 MB, sound clips 0.39 MB, fault-code table 0.1 MB) and 0.97 MB is code.
-- Merged image `board/dist/eva-dash-esp32-8048s050.bin`: 2,235,344 bytes (bootloader at 0x0, partition table at 0x8000, application at 0x10000).
+- Application image `eva_dash.bin`: 2,170,064 bytes (2.17 MB). That is 13 % of the 16 MB flash and 34 % of its 6 MB partition. Of it, 1.17 MB is data (fonts 0.6 MB, sound clips 0.39 MB, fault-code table 0.1 MB) and 0.97 MB is code.
+- Merged image `board/dist/eva-dash-esp32-8048s050.bin`: 2,235,600 bytes (bootloader at 0x0, partition table at 0x8000, application at 0x10000).
 - Partition table (`board/partitions.csv`), custom, one application and no over-the-air slots:
 
 | Name | Type | Offset | Size |
@@ -231,24 +282,23 @@ About 9.9 MB of the flash is left unused.
 
 ## Toolchain
 
-Everything is on the data disk; nothing was installed on the main disk or in the home folder.
+Everything sits in one folder, your ESP-IDF folder, called `ESP_ROOT` here. It can be on any disk.
 
 | What | Where | Size |
 |---|---|---|
-| ESP-IDF v5.5.6 (git clone, shallow) | `/Volumes/data/esp/esp-idf` | 0.7 GB |
-| Compilers, Python environment, QEMU (`IDF_TOOLS_PATH`) | `/Volumes/data/esp/.espressif` | 3.9 GB |
-| Component download cache (`IDF_COMPONENT_CACHE_PATH`) | `/Volumes/data/esp/.component-cache` | small |
-| Temporary files (`TMPDIR`) | `/Volumes/data/tmp` | |
+| ESP-IDF v5.5.6 (git clone, shallow) | `$ESP_ROOT/esp-idf` | 0.7 GB |
+| Compilers, Python environment, QEMU (`IDF_TOOLS_PATH`) | `$ESP_ROOT/.espressif` | 3.9 GB |
+| Component download cache (`IDF_COMPONENT_CACHE_PATH`) | `$ESP_ROOT/.component-cache` | small |
 
-`board/env.sh` sets those paths and loads the toolchain; `board/build.sh` and `board/flash.sh` use it. To remove the toolchain: `rm -rf /Volumes/data/esp`.
+`board/env.sh` sets those paths and loads the toolchain; `board/build.sh` and `board/flash.sh` use it. It takes `ESP_ROOT` from the environment, or from a file `board/env.local.sh` (not in git) holding one line, `export ESP_ROOT=/path/to/your/esp-idf-folder`; without either it uses `~/esp`. To remove the toolchain, delete that folder.
 
 To set it up again, or on another machine (set `ESP_ROOT` to where it should go, then `export ESP_ROOT` before using the scripts):
 
 ```
-export ESP_ROOT=/Volumes/data/esp IDF_TOOLS_PATH=/Volumes/data/esp/.espressif
+export ESP_ROOT=~/esp IDF_TOOLS_PATH=~/esp/.espressif
 mkdir -p $ESP_ROOT && cd $ESP_ROOT
 git clone -b v5.5.6 --depth 1 --recursive --shallow-submodules https://github.com/espressif/esp-idf.git
 cd esp-idf && ./install.sh esp32s3
 ```
 
-The emulator run, for the record (not needed for flashing): `python $IDF_PATH/tools/idf_tools.py install qemu-xtensa`, then in `board/`: `idf.py -B /Volumes/data/tmp/build-demo -DDASH_MODE=DEMO -DDASH_NO_VSYNC=1 build qemu --qemu-extra-args "-m 8M"`. `DASH_NO_VSYNC` exists only for that; `board/build.sh` always turns it off.
+The emulator run, for the record (not needed for flashing): `python $IDF_PATH/tools/idf_tools.py install qemu-xtensa`, then in `board/`: `idf.py -B /tmp/build-demo -DDASH_MODE=DEMO -DDASH_NO_VSYNC=1 build qemu --qemu-extra-args "-m 8M"`. `DASH_NO_VSYNC` exists only for that; `board/build.sh` always turns it off.
