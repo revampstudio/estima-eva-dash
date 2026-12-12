@@ -152,6 +152,7 @@ function buildControls() {
     if (name === 'demo drive') { sb.classList.add('on'); $('scenarios').insertBefore(sb, $('scenarios').firstChild); }
     else $('scenarios').appendChild(sb);
   }
+  GAIN = Module.ccall('sim_sound_gain_pct', 'number', [], []) / 100;     // SOUND_MASTER_GAIN_PCT, sound.h
   var ns = Module.ccall('sim_sound_count', 'number', [], []);
   for (i = 0; i < ns; i++) SLOTS.push(Module.ccall('sim_sound_name', 'string', ['number'], [i]));
   showSlots();
@@ -176,7 +177,7 @@ document.addEventListener('click', function (e) {
 // ---- sounds: the C side says which slot fires (same decision as on the device). The page shows the
 // slot name, and plays a file if one was picked for it. Files stay in the browser: nothing is uploaded.
 var BUILTIN = /*DASH_SOUNDS*/{};        // slot -> data: URI of sounds/<slot>.wav, put in by build-web.sh
-var SLOTS = [], clips = {}, own = {}, looping = null, onceTimer = 0;
+var SLOTS = [], clips = {}, own = {}, looping = null, onceTimer = 0, GAIN = 1;
 Object.keys(BUILTIN).forEach(function (s) { clips[s] = new Audio(BUILTIN[s]); });
 function soundEvent(name, mode) {          // mode 0 = once, 1 = repeat start, 2 = repeat stop
   if (mode === 0) {
@@ -198,6 +199,7 @@ function playClip(name, loop) {
   var a = clips[name];
   if (!a) return;
   a.loop = loop;
+  a.volume = GAIN;                         // the same master gain as the board and the Mac simulator
   a.currentTime = 0;
   var p = a.play();
   // a browser may refuse sound until the page has been clicked or tapped once: then this one is skipped

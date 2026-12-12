@@ -49,6 +49,18 @@ extern "C" {
     X(HIGH_REV,      "high_rev",      ONCE, 0.4f, "The revs rise through 4000 r/min (again only after dropping below 3700)")  \
     X(NOTICE,        "notice",        ONCE, 0.35f, "Engine not started: one soft chime when the notice first appears (again only after the engine has run)")
 
+/* Master volume: EVERY sound path (board speaker mixer, Mac simulator mixer, web page) scales each
+ * sample by SOUND_MASTER_GAIN_PCT / 100 after mixing and before clipping. 40 % amplitude is about
+ * -8 dB: halving the amplitude (-6 dB) sounds clearly quieter but not half as loud; about -10 dB
+ * is the usual figure for "half as loud". -8 dB sits between the two. Integer maths only:
+ * the mixed sample (at most 4 voices x 32767) times 40 stays far inside int32. */
+#define SOUND_MASTER_GAIN_PCT  40
+
+static inline int32_t sound_master_gain(int32_t sample)
+{
+    return sample * SOUND_MASTER_GAIN_PCT / 100;
+}
+
 typedef enum {
     SOUND_NONE = -1,
 #define X(id, name, mode, len, when) SOUND_##id,

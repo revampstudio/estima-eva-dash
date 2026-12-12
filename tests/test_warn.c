@@ -844,6 +844,39 @@ static void test_engine_not_started(void)
 #undef CHIMES
 }
 
+/* ------------------------------------------------------------------ 6d. master volume */
+
+static int file_has(const char *rel, const char *what)
+{
+    char path[1024], buf[65536];
+    const char *slash = strrchr(__FILE__, '/');
+    snprintf(path, sizeof path, "%.*s/../%s", slash ? (int)(slash - __FILE__) : 1, slash ? __FILE__ : ".", rel);
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    return strstr(buf, what) != NULL;
+}
+
+static void test_master_gain(void)
+{
+    TEST("master volume: one constant, 40 % amplitude (about -8 dB), integer maths without overflow");
+    CHECK(SOUND_MASTER_GAIN_PCT == 40);
+    CHECK(sound_master_gain(10000) == 4000 && sound_master_gain(-10000) == -4000);
+    CHECK(sound_master_gain(32767) == 13106 && sound_master_gain(-32768) == -13107);
+    CHECK(sound_master_gain(4 * 32767) == 52427);                /* four full-scale voices: no int32 overflow */
+    CHECK(sound_master_gain(2 * 29162) < 32767);                 /* two clips at their 0.89 peak: no clipping */
+
+    TEST("master volume: applied on every sound path (board mixer, Mac simulator mixer, web page)");
+    CHECK(file_has("board/main/audio.c", "v = sound_master_gain(v);") == 1);
+    CHECK(file_has("board/main/audio.c", "AUDIO_VOLUME_PCT") == 0);
+    CHECK(file_has("board/main/board_config.h", "#define AUDIO_VOLUME_PCT") == 0);
+    CHECK(file_has("sim/sim_sound.c", "v = sound_master_gain(v);") == 1);
+    CHECK(file_has("sim/main_sdl.c", "return SOUND_MASTER_GAIN_PCT;") == 1);
+    CHECK(file_has("sim/web/shell.html", "a.volume = GAIN;") == 1);
+}
+
 /* ------------------------------------------------------------------ 6e. fault-code meanings */
 
 static void test_dtc_table(void)
@@ -934,6 +967,7 @@ int main(void)
     test_sounds();
     test_high_rev();
     test_engine_not_started();
+    test_master_gain();
     test_dtc_table();
     test_scenarios();
     printf("%d tests, %d checks, %d failed\n", s_tests, s_checks, s_fails);

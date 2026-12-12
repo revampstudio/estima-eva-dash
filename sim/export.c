@@ -21,6 +21,7 @@
 #include "../firmware/ui/dash_ui.h"
 #include "sim_data.h"
 #include "sim_sound.h"
+#include <SDL2/SDL.h>
 #include "../firmware/ui/screens.h"
 #include "../firmware/logic/sound.h"
 
@@ -136,6 +137,31 @@ static int notice_check(const sim_t *sim)
     }
     if (!notice) { fprintf(stderr, "notice: no label reads ENGINE NOT STARTED\n"); bad++; }
     return bad;
+}
+
+/* The simulator's mixer applies SOUND_MASTER_GAIN_PCT: play one clip and compare the mixed peak with
+ * the clip's own. Returns problems (0 also when the clip file is not there). */
+static int gain_check(void)
+{
+    static int16_t pcm[SIM_SOUND_RATE * 2];
+    sim_sound_offline();
+    uint32_t ms = sound_length_ms(SOUND_CAUTION);
+    if (!ms) { printf("gain check: no caution clip, skipped\n"); return 0; }
+    SDL_AudioSpec spec; Uint8 *buf; Uint32 len;
+    const char *dir = getenv("DASH_SOUNDS");
+    char path[512];
+    snprintf(path, sizeof path, "%s/caution.wav", dir ? dir : "sounds");
+    if (!SDL_LoadWAV(path, &spec, &buf, &len)) return 1;
+    int raw = 0;
+    for (Uint32 i = 0; i + 1 < len; i += 2) { int v = abs((int)(int16_t)(buf[i] | buf[i + 1] << 8)); if (v > raw) raw = v; }
+    SDL_FreeWAV(buf);
+    sound_play(SOUND_CAUTION);
+    int n = (int)(sizeof pcm / sizeof pcm[0]), mixed = 0;
+    sim_sound_render(pcm, n);
+    for (int i = 0; i < n; i++) { int v = abs(pcm[i]); if (v > mixed) mixed = v; }
+    int want = raw * SOUND_MASTER_GAIN_PCT / 100;
+    printf("gain check: caution clip peak %d, mixed peak %d, %d %% expected %d\n", raw, mixed, SOUND_MASTER_GAIN_PCT, want);
+    return abs(mixed - want) > 2 ? 1 : 0;
 }
 
 static void render(sim_t *sim, warn_state_t st)
@@ -316,6 +342,7 @@ int main(int argc, char **argv)
 
     /* pass 2: draw and save */
     int bad = dtc_check();
+    bad += gain_check();
 
     /* dash_export <dir> --dtc P0C1D P0171 ...: the check-engine screen for each of these codes instead */
     if (argc > 3 && strcmp(argv[2], "--dtc") == 0) {

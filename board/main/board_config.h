@@ -96,7 +96,7 @@
 #define AMP_SD_GPIO         (-1)            /* -1: SD_MODE is not on a GPIO (the board as built). Only if
                                                the board is modified (FLASHING.md, "Speaker noise"): the
                                                GPIO wired to SD_MODE; low = amplifier off, high = on */
-#define AUDIO_VOLUME_PCT    100             /* 0..100, applied to the clips in software */
+/* volume: SOUND_MASTER_GAIN_PCT in firmware/logic/sound.h (shared with the simulators) */
 
 /* ------------------------------------------------------------------ BOOT button
  * GPIO0, pressed = low. On V1.1+ boards the same pin is the amplifier's bit clock, so audio.c

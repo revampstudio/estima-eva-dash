@@ -238,7 +238,7 @@ static bool mix(int16_t *out)
                 else vc->clip = NULL;
             }
         }
-        v = v * AUDIO_VOLUME_PCT / 100;
+        v = sound_master_gain(v);                                  /* SOUND_MASTER_GAIN_PCT, sound.h */
         v = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
         int mid = (prev + v) / 2;
         out[4 * i] = out[4 * i + 1] = (int16_t)mid;

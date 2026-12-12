@@ -255,6 +255,7 @@ EMSCRIPTEN_KEEPALIVE const char *sim_scenario_name(int sc)
 }
 
 EMSCRIPTEN_KEEPALIVE int sim_sound_count(void) { return SOUND_SLOT_COUNT; }
+EMSCRIPTEN_KEEPALIVE int sim_sound_gain_pct(void) { return SOUND_MASTER_GAIN_PCT; }
 EMSCRIPTEN_KEEPALIVE const char *sim_sound_name(int slot)
 {
     const sound_slot_info_t *i = sound_slot_info((sound_slot_t)slot);

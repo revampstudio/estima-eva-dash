@@ -67,6 +67,7 @@ static void mix(Sint16 *out, int n)
             v += s_rep.clip->pcm[s_rep.pos++];
             if (s_rep.pos >= s_rep.clip->frames) s_rep.pos = 0;
         }
+        v = sound_master_gain(v);                                            /* SOUND_MASTER_GAIN_PCT, sound.h */
         out[i] = (Sint16)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);     /* both voices at once: clamp */
     }
 }
