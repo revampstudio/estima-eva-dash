@@ -403,13 +403,13 @@ static void build(vm_t *v, const car_data_t *car, const warn_out_t *out)
             break;
 
         case WARN_CHARGING_FAULT:
-            band(v, 1, "ALTERNATOR NOT CHARGING // 充電異常");
+            band(v, 1, "CHARGE VOLTAGE LOW // 充電異常");
             v->aux_col = UI_WH;
-            snprintf(v->aux_sub1, sizeof v->aux_sub1, "NOT CHARGING // UNDER %.1f V", (double)WARN_CHARGE_ON_V);
+            snprintf(v->aux_sub1, sizeof v->aux_sub1, "CHARGE LOW // UNDER %.1f V", (double)WARN_CHARGE_ON_V);
             v->aux_sub1_col = UI_R;
             strcpy(v->aux_sub2, "RUNNING ON BATTERY ONLY"); v->aux_sub2_col = UI_WH;
             v->st_col = UI_O;
-            strcpy(v->st, "STATUS: CHARGING FAULT // SWITCH OFF LOADS // 充電異常");
+            strcpy(v->st, "STATUS: CHARGE VOLTAGE LOW // SWITCH OFF LOADS // 充電異常");
             break;
 
         case WARN_OVER_VOLTAGE:
