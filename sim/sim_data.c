@@ -107,6 +107,13 @@ void sim_gallery(sim_t *s, warn_state_t st)
             sim_run_until(s, T(0, 0, 41));
             break;
 
+        case WARN_ENGINE_NOT_STARTED:   /* key on, engine not started, battery healthy */
+            sim_power_on(s);
+            sim_healthy(s);
+            set4(s, 0, 0, 24, 12.5f);
+            sim_run_until(s, T(0, 0, 41));
+            break;
+
         case WARN_CHARGING_FAULT:       /* v2 screen 7 */
             cruise_until(s, T(0, 14, 32), 8000);
             set4(s, 2150, 64, 92, 12.3f);
@@ -225,7 +232,7 @@ static const char *const s_scn_name[SCN_COUNT] = {
 static const uint32_t s_scn_len[SCN_COUNT] = { 70000, 60000, 100000, 80000, 45000, 100000, 79000 };
 
 #define END WARN_STATE_COUNT
-static const warn_state_t s_exp_cold[]  = { WARN_BOOT, WARN_NORMAL, WARN_ENGINE_COLD, WARN_NORMAL, END };
+static const warn_state_t s_exp_cold[]  = { WARN_BOOT, WARN_ENGINE_NOT_STARTED, WARN_ENGINE_COLD, WARN_NORMAL, END };
 static const warn_state_t s_exp_drive[] = { WARN_BOOT, WARN_NORMAL, END };
 static const warn_state_t s_exp_heat[]  = { WARN_BOOT, WARN_NORMAL, WARN_COOLANT_CAUTION, WARN_COOLANT_ALARM,
                                             WARN_COOLANT_CAUTION, WARN_NORMAL, END };
@@ -234,7 +241,7 @@ static const warn_state_t s_exp_link[]  = { WARN_BOOT, WARN_NORMAL, WARN_LINK_LO
 static const warn_state_t s_exp_multi[] = { WARN_BOOT, WARN_NORMAL, WARN_MISFIRE, WARN_CHECK_ENGINE, WARN_SENSOR_FAULT,
                                             WARN_OVER_VOLTAGE, WARN_LINK_LOST, WARN_OVER_VOLTAGE, WARN_SENSOR_FAULT,
                                             WARN_NORMAL, END };
-static const warn_state_t s_exp_demo[]  = { WARN_BOOT, WARN_NORMAL, WARN_ENGINE_COLD,
+static const warn_state_t s_exp_demo[]  = { WARN_BOOT, WARN_ENGINE_NOT_STARTED, WARN_ENGINE_COLD,
                                             WARN_NORMAL, WARN_COOLANT_CAUTION, WARN_COOLANT_ALARM, WARN_COOLANT_CAUTION,
                                             WARN_NORMAL, WARN_CHARGING_FAULT, WARN_NORMAL, WARN_LINK_LOST, WARN_NORMAL, END };
 static const warn_state_t *const s_scn_exp[SCN_COUNT] = {

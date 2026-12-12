@@ -1,4 +1,4 @@
-# the eight slot clips are committed; anything else you drop here stays local
+# the ten slot clips are committed; anything else you drop here stays local
 *
 !.gitignore
 !README.md
@@ -11,3 +11,4 @@
 !link_lost.wav
 !link_restored.wav
 !high_rev.wav
+!notice.wav

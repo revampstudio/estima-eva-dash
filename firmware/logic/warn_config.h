@@ -107,6 +107,12 @@
  *             covered for WARN_SOUND_REANNOUNCE_MS; check engine also for each new code) /
  *             REPEAT (for as long as the state owns the screen)
  *   hold_ms   how long the entry condition must hold before the state starts
+ *
+ * ENGINE_NOT_STARTED is a calm notice, not a warning: link up, r/min below WARN_ENGINE_OFF_RPM.
+ * Its sound column is NONE because it has no state sound; instead it gives one soft chime (slot
+ * "notice", warn_out_t.engine_off_chime) the first time it takes the screen after power-on or
+ * after the engine was last seen running, never again while it lasts. Under 11.8 V the
+ * LOW_BATTERY caution outranks it and shows exactly as before.
  */
 #define WARN_RULE_TABLE(X) \
     X(LINK_LOST,        0, CAUTION, ONCE,        0u, "Link lost")               \
@@ -125,9 +131,10 @@
     X(FUEL_TRIM_RICH,  13, CAUTION, ONCE,    10000u, "Fuel trim rich")          \
     X(CHECK_ENGINE,    14, CAUTION, ONCE,        0u, "Check engine")            \
     X(SENSOR_FAULT,    15, CAUTION, NONE,        0u, "Sensor fault")            \
-    X(CODES_STORED,    16, INFO,    NONE,        0u, "Fault codes stored")      \
-    X(PENDING_CODES,   17, INFO,    NONE,        0u, "Pending fault codes")     \
-    X(ENGINE_COLD,     18, INFO,    NONE,        0u, "Engine cold")             \
-    X(LONG_IDLE,       19, INFO,    NONE,   600000u, "Long idle")
+    X(ENGINE_NOT_STARTED, 16, INFO, NONE,     1000u, "Engine not started")      \
+    X(CODES_STORED,    17, INFO,    NONE,        0u, "Fault codes stored")      \
+    X(PENDING_CODES,   18, INFO,    NONE,        0u, "Pending fault codes")     \
+    X(ENGINE_COLD,     19, INFO,    NONE,        0u, "Engine cold")             \
+    X(LONG_IDLE,       20, INFO,    NONE,   600000u, "Long idle")
 
 #endif

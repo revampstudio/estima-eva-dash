@@ -78,6 +78,10 @@ void sound_update(sound_ctx_t *ctx, const warn_out_t *out, uint32_t now)
         if (ctx->prev_trouble && !wrong && !out->stale && top != WARN_BOOT)       due(ctx, SOUND_CONFIRM, RANK_OTHER, now);
         if (ctx->prev_stale && !out->stale)                                      due(ctx, SOUND_LINK_RESTORED, RANK_OTHER, now);
     }
+    if (out->engine_off_chime) {            /* one soft chime; it replaces a confirm due now */
+        for (int i = 0; i < ctx->queued; i++) if (ctx->queue[i].slot == SOUND_CONFIRM) { drop(ctx, i); break; }
+        due(ctx, SOUND_NOTICE, RANK_OTHER, now);
+    }
     if (r && r->sound == WARN_SOUND_ONCE) {
         bool fresh = !ctx->seen[top] || (uint32_t)(now - ctx->last_seen[top]) > WARN_SOUND_REANNOUNCE_MS;
         bool code = top == WARN_CHECK_ENGINE && (ctx->code_waiting || out->new_codes);

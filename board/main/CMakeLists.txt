@@ -12,6 +12,8 @@ set(LOGIC_SOURCES
 
 # The sound clips: one sounds/<slot>.wav for every slot in SOUND_SLOT_TABLE (firmware/logic/sound.h),
 # linked into the app image. Nothing else in sounds/ goes in.
+# Re-run CMake when sound.h changes, so an incremental build picks up a new slot's clip.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${REPO}/firmware/logic/sound.h)
 file(READ ${REPO}/firmware/logic/sound.h SOUND_H)
 string(REGEX MATCHALL "X\\([A-Z_]+, +\"[a-z_]+\"" SLOT_ENTRIES "${SOUND_H}")
 set(SOUND_FILES "")

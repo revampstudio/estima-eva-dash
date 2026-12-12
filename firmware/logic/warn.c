@@ -250,6 +250,12 @@ static ev_t eval(warn_ctx_t *ctx, const car_data_t *c, warn_state_t s)
             if (c->rpm > WARN_ENGINE_RUN_RPM && c->coolant_c < WARN_COLD_BELOW_C) return EV_ON;
             return EV_KEEP;
 
+        case WARN_ENGINE_NOT_STARTED:   /* a notice: link up and the engine is not turning */
+            NEED(CAR_F_RPM);
+            if (c->rpm > WARN_ENGINE_RUN_RPM) return EV_OFF;
+            if (c->rpm < WARN_ENGINE_OFF_RPM) return EV_ON;
+            return EV_KEEP;
+
         case WARN_LONG_IDLE:
             NEED(CAR_F_RPM); NEED(CAR_F_SPEED);
             if (c->rpm < WARN_ENGINE_OFF_RPM) return EV_OFF;
@@ -377,7 +383,11 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
                 case EV_ON:
                     if (!ctx->rule[s].active) {
                         if (!ctx->rule[s].timing) { ctx->rule[s].timing = true; ctx->rule[s].since = now; }
-                        if ((uint32_t)(now - ctx->rule[s].since) >= s_rules[s].hold_ms) {
+                        uint32_t hold = s_rules[s].hold_ms;
+                        /* the self-check has just watched the engine stand still for 3 s or more:
+                         * the notice takes over from the boot screen directly */
+                        if (s == WARN_ENGINE_NOT_STARTED && ctx->prev_top == WARN_BOOT) hold = 0;
+                        if ((uint32_t)(now - ctx->rule[s].since) >= hold) {
                             ctx->rule[s].active = true;
                             ctx->rule[s].timing = false;
                         }
@@ -418,6 +428,9 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
         if (ctx->rev_flash && (uint32_t)(now - ctx->rev_fired_ms) >= WARN_HIGH_REV_FLASH_MS) ctx->rev_flash = false;
         out->high_rev_flash = ctx->rev_flash;
 
+        /* engine-not-started chime: re-armed whenever the engine is seen running */
+        if (warn_field_ok(c, CAR_F_RPM) && c->rpm > WARN_ENGINE_RUN_RPM) ctx->chime_spent = false;
+
         /* idle timer (display only; the rule's own hold time decides when it starts) */
         bool idling = warn_field_ok(c, CAR_F_RPM) && warn_field_ok(c, CAR_F_SPEED) &&
                       c->rpm > WARN_ENGINE_RUN_RPM && c->speed_kmh < WARN_IDLE_STOPPED_KMH;
@@ -455,5 +468,9 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
     out->level = s_rules[out->top].level;
     if (s_rules[out->top].sound == WARN_SOUND_REPEAT) out->sound_loop = out->top;
     out->codes_shown_ms = ctx->codes_shown_ms;
+    if (out->top == WARN_ENGINE_NOT_STARTED && ctx->prev_top != WARN_ENGINE_NOT_STARTED && !ctx->chime_spent) {
+        out->engine_off_chime = true;       /* once; see warn_out_t */
+        ctx->chime_spent = true;
+    }
     ctx->prev_top = out->top;
 }

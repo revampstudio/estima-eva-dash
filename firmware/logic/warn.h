@@ -57,6 +57,11 @@ typedef struct {
                                    cue only. Never set during the self-check, with the link lost,
                                    or while over-rev or cold engine over-rev is on or building up   */
     bool         high_rev_flash;/* ... and for WARN_HIGH_REV_FLASH_MS after it (r/min numeral accent) */
+    bool         engine_off_chime;/* this tick ENGINE_NOT_STARTED took the screen and the chime is
+                                   armed: one soft "notice" sound. Armed at power-on and again each
+                                   time the engine is seen running; spent when it fires, so it never
+                                   repeats while the engine stays off (not after a lost link, not
+                                   after another screen covered the notice)                         */
 } warn_out_t;
 
 typedef struct {
@@ -80,6 +85,7 @@ typedef struct {
     bool     rev_above;         /* ... and the revs are above the mark (not yet back under re-arm) */
     bool     rev_flash;
     uint32_t rev_fired_ms;
+    bool     chime_spent;       /* engine-not-started chime has played since the engine last ran   */
 } warn_ctx_t;
 
 void warn_init(warn_ctx_t *ctx);

@@ -107,11 +107,12 @@ static void test_voltage(void)
 
     TEST("low battery: engine off and under 11.8 V for 2 s, clears at 12.0 V or on start");
     fresh(&s);
-    s.car.rpm = 0; s.car.speed_kmh = 0; s.car.batt_v = 11.8f; RUN(s, 5000); TOP(s, WARN_NORMAL);
-    s.car.batt_v = 11.7f; RUN(s, 1900); TOP(s, WARN_NORMAL);
+    s.car.rpm = 0; s.car.speed_kmh = 0; s.car.batt_v = 11.8f; RUN(s, 5000); TOP(s, WARN_ENGINE_NOT_STARTED);
+    s.car.batt_v = 11.7f; RUN(s, 1900); TOP(s, WARN_ENGINE_NOT_STARTED);
     RUN(s, 100); TOP(s, WARN_LOW_BATTERY);
+    CHECK(s.out.level == WARN_LEVEL_CAUTION && ON(s, WARN_ENGINE_NOT_STARTED));     /* the notice waits underneath */
     s.car.batt_v = 11.9f; RUN(s, 5000); TOP(s, WARN_LOW_BATTERY);
-    s.car.batt_v = 12.0f; RUN(s, 100); TOP(s, WARN_NORMAL);
+    s.car.batt_v = 12.0f; RUN(s, 100); TOP(s, WARN_ENGINE_NOT_STARTED);
     s.car.batt_v = 11.5f; RUN(s, 2500); TOP(s, WARN_LOW_BATTERY);
     s.car.rpm = 900; s.car.batt_v = 13.9f; RUN(s, 100); TOP(s, WARN_NORMAL);
 
@@ -144,7 +145,7 @@ static void test_revs(void)
     s.car.coolant_c = 61; RUN(s, 3000); TOP(s, WARN_ENGINE_COLD);
     s.car.coolant_c = 62; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
     s.car.coolant_c = 20; s.car.rpm = 0; s.car.speed_kmh = 0; s.car.batt_v = 12.5f; RUN(s, 3000);
-    TOP(s, WARN_NORMAL);                                                             /* engine off: not "warming up" */
+    TOP(s, WARN_ENGINE_NOT_STARTED); CHECK(!ON(s, WARN_ENGINE_COLD));               /* engine off: not "warming up" */
 
     TEST("cold over-rev: above 3000 while cold for 1 s, clears below 2800");
     fresh(&s);
@@ -463,7 +464,7 @@ static void test_boot(void)
     s.car.valid |= CAR_F_COOLANT; s.car.coolant_c = 20; sim_tick(&s, 100); CHECK(s.out.boot_ok == 6);
     s.car.valid |= CAR_F_BATT; s.car.batt_v = 12.5f; sim_tick(&s, 100); CHECK(s.out.boot_ok == 7);
     RUN(s, 1900); TOP(s, WARN_BOOT);                /* T+ 2.9 s: still the boot screen */
-    RUN(s, 200); TOP(s, WARN_NORMAL);
+    RUN(s, 200); TOP(s, WARN_ENGINE_NOT_STARTED);   /* r/min 0: straight to the notice, no 1 s hold */
 
     TEST("no warning is judged during the self-check");
     sim_power_on(&s); sim_healthy(&s);
@@ -756,7 +757,94 @@ static void test_high_rev(void)
 #undef CUES
 }
 
-/* ------------------------------------------------------------------ 6c. fault-code meanings */
+/* ------------------------------------------------------------------ 6c. engine not started: a notice, one chime */
+
+static void test_engine_not_started(void)
+{
+    static sim_t s;
+    sound_ctx_t snd;
+#define CHIMES (s_played[SOUND_NOTICE])
+
+    TEST("thresholds unchanged: low battery under 11.8 V engine off, charging fault over 500 r/min under 13.2 V for 5 s");
+    CHECK(WARN_LOWBATT_ON_V == 11.8f && WARN_ENGINE_OFF_RPM == 50.0f);
+    CHECK(WARN_CHARGE_ON_V == 13.2f && WARN_ENGINE_RUN_RPM == 500.0f);
+    CHECK(warn_rule_info(WARN_CHARGING_FAULT)->hold_ms == 5000u);
+    CHECK(warn_rule_info(WARN_LOW_BATTERY)->level == WARN_LEVEL_CAUTION);
+    CHECK(warn_rule_info(WARN_LOW_BATTERY)->sound == WARN_SOUND_ONCE);
+
+    TEST("engine not started: an info notice, silent rule, no repeat, after 1 s with r/min under 50");
+    const warn_rule_info_t *r = warn_rule_info(WARN_ENGINE_NOT_STARTED);
+    CHECK(r->level == WARN_LEVEL_INFO && r->sound == WARN_SOUND_NONE && r->hold_ms == 1000u);
+    CHECK(r->priority > warn_rule_info(WARN_LOW_BATTERY)->priority);
+    CHECK(sound_slot_for_state(WARN_ENGINE_NOT_STARTED) == SOUND_NONE);
+    fresh(&s);
+    s.car.rpm = 0; s.car.speed_kmh = 0; s.car.batt_v = 12.5f;
+    RUN(s, 900); TOP(s, WARN_NORMAL);
+    RUN(s, 100); TOP(s, WARN_ENGINE_NOT_STARTED);
+    CHECK(s.out.level == WARN_LEVEL_INFO && s.out.sound_loop == WARN_NORMAL);
+    RUN(s, 60000); TOP(s, WARN_ENGINE_NOT_STARTED);
+    CHECK(s.out.sound_loop == WARN_NORMAL);
+    s.car.rpm = 250; RUN(s, 2000); TOP(s, WARN_ENGINE_NOT_STARTED);              /* cranking: still not started */
+    s.car.rpm = 500; RUN(s, 2000); TOP(s, WARN_ENGINE_NOT_STARTED);              /* needs ABOVE 500 */
+    s.car.rpm = 501; sim_tick(&s, 100); TOP(s, WARN_NORMAL);                     /* started: gone at once */
+    s.car.rpm = 49; RUN(s, 1000); TOP(s, WARN_ENGINE_NOT_STARTED);               /* stalled */
+
+    TEST("engine not started: low battery (engine off, under 11.8 V) still takes over as a caution");
+    s.car.batt_v = 11.6f; RUN(s, 2000); TOP(s, WARN_LOW_BATTERY);
+    CHECK(s.out.level == WARN_LEVEL_CAUTION && ON(s, WARN_ENGINE_NOT_STARTED));
+    s.car.batt_v = 12.5f; sim_tick(&s, 100); TOP(s, WARN_ENGINE_NOT_STARTED);
+
+    TEST("engine not started: hidden under link lost, back with the link; needs an r/min reading");
+    s.link_alive = false; RUN(s, 3000); TOP(s, WARN_LINK_LOST);
+    s.link_alive = true; sim_tick(&s, 100); TOP(s, WARN_ENGINE_NOT_STARTED);
+    s.car.valid &= (uint16_t)~CAR_F_RPM; RUN(s, 2000); TOP(s, WARN_SENSOR_FAULT);
+    CHECK(!ON(s, WARN_ENGINE_NOT_STARTED));
+
+    TEST("engine not started: the chime flag fires once, and again only after the engine has run");
+    fresh(&s);
+    int n = 0;
+    s.car.rpm = 0; s.car.speed_kmh = 0; s.car.batt_v = 12.5f;
+    for (int i = 0; i < 600; i++) { sim_tick(&s, 100); n += s.out.engine_off_chime; }      /* a minute */
+    CHECK(n == 1);
+    s.car.batt_v = 11.5f; for (int i = 0; i < 50; i++) { sim_tick(&s, 100); n += s.out.engine_off_chime; }
+    TOP(s, WARN_LOW_BATTERY);
+    s.car.batt_v = 12.5f; for (int i = 0; i < 50; i++) { sim_tick(&s, 100); n += s.out.engine_off_chime; }
+    TOP(s, WARN_ENGINE_NOT_STARTED); CHECK(n == 1);                              /* not after being covered */
+    s.link_alive = false; for (int i = 0; i < 50; i++) { sim_tick(&s, 100); n += s.out.engine_off_chime; }
+    s.link_alive = true;  for (int i = 0; i < 50; i++) { sim_tick(&s, 100); n += s.out.engine_off_chime; }
+    TOP(s, WARN_ENGINE_NOT_STARTED); CHECK(n == 1);                              /* not after a lost link */
+    s.car.rpm = 300; for (int i = 0; i < 20; i++) { sim_tick(&s, 100); n += s.out.engine_off_chime; }
+    s.car.rpm = 0;   for (int i = 0; i < 20; i++) { sim_tick(&s, 100); n += s.out.engine_off_chime; }
+    CHECK(n == 1);                                                               /* a crank that did not catch */
+    s.car.rpm = 800; for (int i = 0; i < 20; i++) { sim_tick(&s, 100); n += s.out.engine_off_chime; }
+    s.car.rpm = 0;   for (int i = 0; i < 20; i++) { sim_tick(&s, 100); n += s.out.engine_off_chime; }
+    CHECK(n == 2);                                                               /* it ran, then stopped */
+
+    TEST("engine not started: one soft notice sound, nothing else, never repeated");
+    slot_fresh(&s, &snd);
+    int before = total_played();
+    s.car.rpm = 0; s.car.speed_kmh = 0; s.car.batt_v = 12.5f; slot_tick(&s, &snd, 3000);
+    TOP(s, WARN_ENGINE_NOT_STARTED);
+    CHECK(CHIMES == 1 && total_played() - before == 1 && s_looping == SOUND_NONE);
+    slot_tick(&s, &snd, 120000);
+    CHECK(CHIMES == 1 && total_played() - before == 1 && s_looping == SOUND_NONE);
+    CHECK(!sound_slot_info(SOUND_NOTICE)->loop);
+
+    TEST("engine not started at power-on: boot, then the notice chime instead of confirm");
+    sim_power_on(&s); sim_healthy(&s);
+    s.car.rpm = 0; s.car.speed_kmh = 0; s.car.coolant_c = 20; s.car.batt_v = 12.5f;
+    slot_reset(&snd);
+    slot_tick(&s, &snd, 8000);
+    TOP(s, WARN_ENGINE_NOT_STARTED);
+    CHECK(s_played[SOUND_BOOT] == 1 && CHIMES == 1 && s_played[SOUND_CONFIRM] == 0 && total_played() == 2);
+    s.car.batt_v = 11.5f; slot_tick(&s, &snd, 3000); TOP(s, WARN_LOW_BATTERY);   /* low battery: its caution, as before */
+    CHECK(s_played[SOUND_CAUTION] == 1 && CHIMES == 1);
+    s.car.batt_v = 12.5f; slot_tick(&s, &snd, 3000); TOP(s, WARN_ENGINE_NOT_STARTED);
+    CHECK(CHIMES == 1 && s_looping == SOUND_NONE);
+#undef CHIMES
+}
+
+/* ------------------------------------------------------------------ 6e. fault-code meanings */
 
 static void test_dtc_table(void)
 {
@@ -845,6 +933,7 @@ int main(void)
     test_boot();
     test_sounds();
     test_high_rev();
+    test_engine_not_started();
     test_dtc_table();
     test_scenarios();
     printf("%d tests, %d checks, %d failed\n", s_tests, s_checks, s_fails);

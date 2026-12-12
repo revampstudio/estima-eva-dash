@@ -17,6 +17,8 @@
  *   - "high_rev" is the one sound that belongs to no screen: a cue when the revs rise through
  *     WARN_HIGH_REV_ON_RPM. It plays at once or not at all: never over a repeating alarm, never
  *     over a state's own sound, and it does not wait in the queue.
+ *   - "notice" is the soft engine-not-started chime (warn_out_t.engine_off_chime): queued once
+ *     like confirm, and it stands in for a confirm that is due on the same tick.
  *   - "confirm" plays when the self-check passes on to a healthy screen, and when the last
  *     caution, alarm or stored code is gone. "link_restored" plays on the first reply.
  *
@@ -44,7 +46,8 @@ extern "C" {
     X(CHECK_ENGINE,  "check_engine",  ONCE, 1.5f, "The fault-code page appears; and each new stored code while it is up")     \
     X(LINK_LOST,     "link_lost",     ONCE, 1.0f, "The link-lost screen appears (adapter silent for 3 s)")                    \
     X(LINK_RESTORED, "link_restored", ONCE, 0.7f, "First reply after the link was lost")                                      \
-    X(HIGH_REV,      "high_rev",      ONCE, 0.4f, "The revs rise through 4000 r/min (again only after dropping below 3700)")
+    X(HIGH_REV,      "high_rev",      ONCE, 0.4f, "The revs rise through 4000 r/min (again only after dropping below 3700)")  \
+    X(NOTICE,        "notice",        ONCE, 0.35f, "Engine not started: one soft chime when the notice first appears (again only after the engine has run)")
 
 typedef enum {
     SOUND_NONE = -1,

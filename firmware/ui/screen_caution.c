@@ -91,8 +91,8 @@ void scr_lowbatt_create(lv_obj_t *p)
     char t[32];
     caution_page_create(p, &lb.c, UI_R);
     ui_text_set(lb.c.jp, "電圧低下");
-    ui_text_set(lb.c.sub, "ENGINE OFF");
-    page_heading(&lb.c, "START ENGINE");
+    ui_text_set(lb.c.sub, "VOLTAGE LOW");
+    page_heading(&lb.c, "BATTERY VOLTAGE LOW");
     /* the reading, then 10..16 V in 24 segments; the ones below the limit are red */
     const int x = DASH_PORTRAIT ? UI_MARGIN : 240, w = DASH_PORTRAIT ? UI_W - 2 * UI_MARGIN : 536;
     const int num_x = DASH_PORTRAIT ? 363 : 610, bar_y = DASH_PORTRAIT ? PAGE_DETAIL_Y + 224 : 300;
@@ -126,7 +126,7 @@ void scr_lowbatt_update(const car_data_t *car, const warn_out_t *out)
     ui_segbar_set(lb.bar, round_i(ui_glide(&g_lb, f * 24, UI_ANIM_GLIDE_MS)));
     ui_text_fmt(lb.c.line2, "COOLANT %d " DEGC GAP5 "%d RPM" GAP5 "%d KM/H",
                 round_i(car->coolant_c), round_i(car->rpm / 10.0f) * 10, round_i(car->speed_kmh));
-    snprintf(t, sizeof t, "STATUS: ENGINE OFF // BATTERY %.1f V", (double)v);
+    snprintf(t, sizeof t, "STATUS: LOW VOLTAGE // %.1f V BELOW %.1f V", (double)v, (double)WARN_LOWBATT_ON_V);
     page_status(&lb.c, t, car->now_ms);
 }
 

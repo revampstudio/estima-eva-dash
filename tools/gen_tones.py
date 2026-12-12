@@ -1,6 +1,8 @@
-"""Synthesise the 46 candidate alarm/UI tones (16-bit mono 22 050 Hz WAV).
+"""Synthesise the 47 candidate alarm/UI tones (16-bit mono 22 050 Hz WAV).
 Usage: python3 tools/gen_tones.py OUT_DIR   (needs numpy)
-The nine in sounds/ were picked from these; see sounds/README.md."""
+The ten in sounds/ were picked from these; see sounds/README.md.
+sounds/notice.wav is notice__soft_bing.wav (made 13 Dec 2026 with tools/gen_notice.py, the same formula
+without numpy)."""
 import numpy as np, wave, json, os, sys
 SR=22050; OUT=sys.argv[1] if len(sys.argv)>1 else "build/tones"; os.makedirs(OUT,exist_ok=True)
 def t(d): return np.arange(int(SR*d))/SR
@@ -28,9 +30,9 @@ def beep(f,d,shape="sine",a=0.005,r=0.01): return env(osc(f,d,shape),a,r)
 def fit(y,d):  # pad/trim to exact length, fade end
     n=int(SR*d); y=cat(y,sil(max(0,(n-len(y))/SR)))[:n].copy(); k=int(SR*.02); y[-k:]*=np.linspace(1,0,k); return y
 S=[]
-def add(slot,name,y,desc,loop=False,d=None):
+def add(slot,name,y,desc,loop=False,d=None,peak=0.89):
     if d: y=fit(y,d)
-    y=y/np.max(np.abs(y))*0.89
+    y=y/np.max(np.abs(y))*peak
     S.append((slot,name,y,desc,loop))
 # ---------- ALARM (1.0 s loop) ----------
 add("alarm","hi_lo_siren",cat(beep(960,.5,"square",.003,.003),beep(770,.5,"square",.003,.003)),"European two-tone hi-lo siren, 0.5 s each",True)
@@ -85,6 +87,8 @@ add("confirm","square_click",beep(2500,.03,"square",.001,.005),"Hard digital cli
 add("high_rev","shift_blip",cat(beep(1568,.06,"square",.002,.004),sil(.03),beep(2093,.13,"square",.002,.02)),"Two quick rising square blips, shift-light style",d=.4)
 add("high_rev","rev_zip",env(osc(np.linspace(900,2400,int(SR*.22)),.22,"saw"),.003,.03),"Short rising saw zip",d=.4)
 add("high_rev","ping",chime(2349,.4,.09),"One bright short ping",d=.4)
+# ---------- NOTICE (0.35 s): engine not started, one quiet bing; half the others' peak ----------
+add("notice","soft_bing",chime(1046,.35,.12),"One short soft bing, C6, quick decay, peak 0.45",d=.35,peak=.45)
 # ---------- BOOT (2.0 s) ----------
 arp=cat(*[beep(f,.12,"square") for f in (262,330,392,523,659,784)],chime(1046,.9,.4)); add("boot","arpeggio_up",arp,"Rising square arpeggio into a chime",d=2.0)
 add("boot","power_sweep",cat(env(osc(np.linspace(80,1200,int(SR*1.2))**1,1.2,"saw")*np.linspace(.2,1,int(SR*1.2)),.05,.02),chime(1200,.8,.3)),"Power-up sweep then chime",d=2.0)

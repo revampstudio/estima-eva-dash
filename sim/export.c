@@ -111,6 +111,33 @@ static int layout_check(const char *what)
     return bad;
 }
 
+/* The engine-not-started screen: the notice reads exactly ENGINE NOT STARTED and is not
+ * in red, and no voltage is shown (no "V" unit, no battery reading, no "BATTERY"). Returns problems. */
+static int notice_check(const sim_t *sim)
+{
+    char volt[16];
+    int bad = 0, notice = 0;
+    snprintf(volt, sizeof volt, "%.1f", (double)sim->car.batt_v);
+    n_labels = 0;
+    lv_obj_update_layout(lv_screen_active());
+    collect_labels(lv_screen_active());
+    for (int i = 0; i < n_labels; i++) {
+        const char *t = lv_label_get_text(s_labels[i]);
+        if (strcmp(t, "ENGINE NOT STARTED") == 0) notice++;
+        if (strcmp(t, "V") == 0 || strstr(t, " V") || strstr(t, volt) || strstr(t, "BATTERY") || strstr(t, "VOLT")) {
+            fprintf(stderr, "notice: a voltage is shown: \"%s\"\n", t);
+            bad++;
+        }
+        lv_color_t c = lv_obj_get_style_text_color(s_labels[i], 0);
+        if (strstr(t, "ENGINE NOT STARTED") && c.red > 0xC0 && c.green < 0x60) {
+            fprintf(stderr, "notice: in red \"%s\"\n", t);
+            bad++;
+        }
+    }
+    if (!notice) { fprintf(stderr, "notice: no label reads ENGINE NOT STARTED\n"); bad++; }
+    return bad;
+}
+
 static void render(sim_t *sim, warn_state_t st)
 {
     sim_gallery(sim, st);
@@ -335,6 +362,7 @@ int main(int argc, char **argv)
             bad++;
         }
         layout_check(warn_state_id((warn_state_t)st));      /* reported, not counted as a failure */
+        if (st == WARN_ENGINE_NOT_STARTED) bad += notice_check(&sim);
         snprintf(path, sizeof path, "%s/%s.png", dir, warn_state_id((warn_state_t)st));
         bad += write_png(path);
         printf("wrote %s\n", path);

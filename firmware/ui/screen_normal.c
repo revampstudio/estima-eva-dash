@@ -65,6 +65,7 @@ typedef struct {
     ui_col_t aux_col;
     float    aux_min, aux_max, aux_v;
     bool     aux_has;                   /* false = "---", empty bar */
+    bool     aux_hide;                  /* the whole lower-right tile is left empty */
     int      aux_marks;
     float    aux_mark[2];
     char     aux_lab[4][8];             /* scale: min, mark 1, mark 2, max */
@@ -535,6 +536,13 @@ static void build(vm_t *v, const car_data_t *car, const warn_out_t *out)
                      code, out->pending_new, out->pending_new == 1 ? "" : "S");
             break;
 
+        case WARN_ENGINE_NOT_STARTED:   /* a calm notice, no band, no number: the battery tile stays empty */
+            strcpy(v->head, "ENGINE NOT STARTED");
+            v->aux_hide = true;
+            v->st_col = UI_WH;
+            strcpy(v->st, "STATUS: ENGINE NOT STARTED");
+            break;
+
         case WARN_LONG_IDLE: {
             char up[24];
             fmt_uptime(up, sizeof up, out->idle_ms);
@@ -665,6 +673,12 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
     for (int i = 0; i < 4; i++) ui_text_set(n.aux_lab[i], v.aux_lab[i]);
     ui_text_set(n.aux_sub1, v.aux_sub1); ui_text_col(n.aux_sub1, v.aux_sub1_col);
     ui_text_set(n.aux_sub2, v.aux_sub2); ui_text_col(n.aux_sub2, v.aux_sub2_col);
+    {
+        lv_obj_t *const tile[] = { n.aux_title, n.aux_jp, n.aux_num, n.aux_unit, n.aux_bar, n.aux_lab[0], n.aux_lab[3],
+                                   n.aux_sub1, n.aux_sub2 };
+        for (unsigned i = 0; i < sizeof tile / sizeof tile[0]; i++) ui_show(tile[i], !v.aux_hide);
+        if (v.aux_hide) for (int i = 0; i < 2; i++) { ui_show(n.aux_mark[i], false); ui_show(n.aux_lab[1 + i], false); }
+    }
 
     for (int i = 0; i < 4; i++) ui_show(n.underline[i], stale);
 
