@@ -33,12 +33,14 @@
 
 #define DEMO_SCENARIO_DEFAULT   SCN_DEMO    /* sim/sim_data.h: the 79 s demo drive (simulator key 7) */
 #define DEMO_BADGE              1           /* a small "DEMO DATA" label while made-up data is shown */
-#define DEMO_RESCAN_MS          15000u      /* demo running in AUTO mode: look for the adapter this often */
+#define DEMO_RESCAN_MS          5000u       /* no adapter in AUTO mode: look for it again this often */
+#define DEMO_WITHOUT_ADAPTER    0           /* AUTO mode, adapter not in range: 1 = play the demo drive,
+                                               0 = dark and silent screen until the adapter's WiFi appears */
 
 /* ------------------------------------------------------------------ ELM327 WiFi adapter
  * Kingbolen ELM327 V1.5 WiFi. These are the usual values for such adapters, not read off his:
  * check the SSID on a phone and change it here if it differs. */
-#define ELM_WIFI_SSID       "WiFi_OBDII"
+#define ELM_WIFI_SSID       "WIFI_OBDII"
 #define ELM_WIFI_PASSWORD   ""              /* open network; set this if the adapter has a password */
 #define ELM_IP              "192.168.0.10"
 #define ELM_PORT            35000

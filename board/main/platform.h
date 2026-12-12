@@ -10,6 +10,7 @@
 
 /* ---- display.c: the RGB panel, LVGL and its task (esp_lvgl_port). NULL if the panel failed. */
 lv_display_t *display_init(void);
+void display_backlight(bool on);            /* the screen's light: off = a dark panel */
 uint32_t display_frames(void);              /* frames LVGL has finished since start-up */
 
 /* ---- audio.c: the eight-and-one clips in flash, through the I2S amplifier. It also provides

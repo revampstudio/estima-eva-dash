@@ -1,0 +1,33 @@
+{
+	"InstallScripts" : 
+	[
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/xtensa/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/newlib/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/soc/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/micro-ecc/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/hal/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/spi_flash/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/esp_bootloader_format/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/esp_app_format/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/bootloader_support/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/efuse/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/esp_security/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/esp_system/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/esp_hw_support/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/esp_hw_support/port/esp32s3/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/esp_hw_support/mspi_timing_tuning/port/esp32s3/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/esp_hw_support/lowpower/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/esp_common/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/esp_rom/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/log/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/esptool_py/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/partition_table/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/bootloader/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/freertos/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/main/cmake_install.cmake",
+		"/Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/quiet_amp/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

@@ -126,6 +126,14 @@ static void tick(lv_timer_t *t)
     const car_link_presence_t adapter = car_link_presence();
 
     if (s_run == RUN_WAIT) {
+        if (!DEMO_WITHOUT_ADAPTER) {
+            /* dark and silent until the adapter's WiFi is seen; then the dashboard's own power-on */
+            if (adapter != CAR_LINK_PRESENT) return;
+            ESP_LOGI(TAG, "the adapter's WiFi has appeared: screen on, car link");
+            power_on(RUN_CAR);
+            display_backlight(true);
+            return;
+        }
         /* the self-check screen is up with no link yet; the first look for the adapter decides */
         if (adapter == CAR_LINK_PRESENT) s_run = RUN_CAR;
         else if (adapter != CAR_LINK_SEARCHING || now >= 6000u) {
@@ -212,6 +220,7 @@ void app_main(void)
     }
     lv_timer_create(tick, 20, NULL);
     lvgl_port_unlock();
+    if (s_run == RUN_WAIT && !DEMO_WITHOUT_ADAPTER) display_backlight(false);
 
     /* a line every 10 s for whoever is watching the serial port */
     uint32_t frames = display_frames();

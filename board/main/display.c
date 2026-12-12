@@ -68,6 +68,7 @@ static void on_frame(lv_event_t *e)
 }
 
 uint32_t display_frames(void) { return s_frames; }
+void display_backlight(bool on) { gpio_set_level(LCD_GPIO_BACKLIGHT, on ? 1 : 0); }
 
 #if DASH_PORTRAIT
 #include <string.h>

@@ -1,0 +1,30 @@
+Command: ninja all
+[1/12] Building C object esp-idf/main/CMakeFiles/__idf_main.dir/main.c.obj
+[2/12] Building C object esp-idf/main/CMakeFiles/__idf_main.dir/audio.c.obj
+[3/12] Building C object esp-idf/main/CMakeFiles/__idf_main.dir/car_link.c.obj
+[4/12] Building C object esp-idf/main/CMakeFiles/__idf_main.dir/display.c.obj
+[5/12] Performing build step for 'bootloader'
+[1/5] Building C object esp-idf/quiet_amp/CMakeFiles/__idf_quiet_amp.dir/quiet_amp.c.obj
+[2/5] Linking C static library esp-idf/quiet_amp/libquiet_amp.a
+[3/5] Linking C executable bootloader.elf
+[4/5] Generating binary image from built executable
+esptool.py v4.14.0
+Creating esp32s3 image...
+Merged 2 ELF sections
+Successfully created esp32s3 image.
+Generated /Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/bootloader.bin
+[5/5] cd /Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/esp-idf/esptool_py && /Volumes/data/esp/.espressif/python_env/idf5.5_py3.14_env/bin/python /Volumes/data/esp/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 bootloader 0x0 /Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/bootloader/bootloader.bin
+Bootloader binary size 0x5020 bytes. 0x2fe0 bytes (37%) free.
+[6/12] No install step for 'bootloader'
+[7/12] Completed 'bootloader'
+[8/12] Linking C static library esp-idf/main/libmain.a
+[9/12] Generating esp-idf/esp_system/ld/sections.ld
+[10/12] Linking CXX executable eva_dash.elf
+[11/12] Generating binary image from built executable
+esptool.py v4.14.0
+Creating esp32s3 image...
+Merged 2 ELF sections
+Successfully created esp32s3 image.
+Generated /Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/eva_dash.bin
+[12/12] cd /Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/esp-idf/esptool_py && /Volumes/data/esp/.espressif/python_env/idf5.5_py3.14_env/bin/python /Volumes/data/esp/esp-idf/components/partition_table/check_sizes.py --offset 0x8000 partition --type app /Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/partition_table/partition-table.bin /Volumes/data/Developer/projects/estima-eva-dash/board/build-portrait/eva_dash.bin
+eva_dash.bin binary size 0x207bb0 bytes. Smallest app partition is 0x600000 bytes. 0x3f8450 bytes (66%) free.

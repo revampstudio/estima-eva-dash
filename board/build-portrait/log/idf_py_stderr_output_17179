@@ -1,0 +1,13 @@
+Command: cmake -G Ninja -DPYTHON_DEPS_CHECKED=1 -DPYTHON=/Volumes/data/esp/.espressif/python_env/idf5.5_py3.14_env/bin/python -DESP_PLATFORM=1 -DDASH_MODE= -DDASH_NO_VSYNC=OFF -DDASH_PORTRAIT=ON -DCCACHE_ENABLE=0 /Volumes/data/Developer/projects/estima-eva-dash/board
+CMake Warning at /Volumes/data/esp/esp-idf/tools/cmake/build.cmake:631 (message):
+Call Stack (most recent call first):
+  /Volumes/data/esp/esp-idf/tools/cmake/project.cmake:752 (idf_build_process)
+  CMakeLists.txt:16 (project)
+
+
+CMake Warning at /Volumes/data/esp/esp-idf/tools/cmake/project.cmake:765 (message):
+  Missing kconfig option.  Re-run the build process...
+Call Stack (most recent call first):
+  CMakeLists.txt:16 (project)
+
+
