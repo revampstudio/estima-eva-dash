@@ -35,6 +35,8 @@ static struct {
     lv_obj_t *aux_title, *aux_jp, *aux_num, *aux_unit, *aux_bar, *aux_mark[2], *aux_lab[4], *aux_sub1, *aux_sub2;
     lv_obj_t *underline[4];
     lv_obj_t *st_line, *st_sq[5], *st_txt, *time;
+    lv_obj_t *ll[20], *ll_time;         /* link lost: the big notice that covers the gauges */
+    int ll_n;
 } n;
 
 /* where the builder put the parts the update moves or measures */
@@ -303,10 +305,45 @@ static void create_portrait(lv_obj_t *p)
     n.time = ui_text(p, R, ST_Y + 54, UI_END, &font_bc600_20, UI_O, "");
 }
 
+/* Link lost: the gauges have nothing true to show, so a notice in the same look covers them:
+ * black panel from under the band to above the status rule, bracketed frame, big letters.
+ * Built last, so it sits on top; shown only while WARN_LINK_LOST is on top. */
+static void ll_add(lv_obj_t *o) { if (n.ll_n < (int)(sizeof n.ll / sizeof n.ll[0])) n.ll[n.ll_n++] = o; }
+
+static void create_link_lost(lv_obj_t *p, int top, int bottom)
+{
+    const int x0 = UI_MARGIN, x1 = UI_W - UI_MARGIN, y0 = top + 20, y1 = bottom - 16, cx = UI_W / 2;
+    n.ll_n = 0;
+    ll_add(ui_rect(p, 0, top, UI_W, bottom - top, UI_K));
+    const lv_point_t frame[5] = { { x0 + 7, y0 + 7 }, { x1 - 8, y0 + 7 }, { x1 - 8, y1 - 7 }, { x0 + 7, y1 - 7 }, { x0 + 7, y0 + 7 } };
+    ll_add(ui_path(p, frame, 5, 1, UI_O));
+    const int16_t br[8][4] = {
+        { x0, y0, 21, 3 }, { x0, y0, 3, 21 },   { x1 - 21, y0, 21, 3 }, { x1 - 3, y0, 3, 21 },
+        { x0, y1 - 3, 21, 3 }, { x0, y1 - 21, 3, 21 },   { x1 - 21, y1 - 3, 21, 3 }, { x1 - 3, y1 - 21, 3, 21 } };
+    for (int i = 0; i < 8; i++) ll_add(ui_rect(p, br[i][0], br[i][1], br[i][2], br[i][3], UI_O));
+    ll_add(ui_text(p, x0 + 21, y0 + 35, UI_START, &font_bc600_20, UI_O, "OBD LINK"));
+    ll_add(ui_text(p, x1 - 22, y0 + 35, UI_END, &font_bc600_20, UI_O, "NO DATA"));
+    int y;
+    if (DASH_PORTRAIT) {
+        const int mid = (y0 + y1) / 2;
+        ll_add(ui_text(p, cx, mid - 90, UI_MIDDLE, &font_bc600_190, UI_O, "LINK"));
+        ll_add(ui_text(p, cx, mid + 70, UI_MIDDLE, &font_bc600_190, UI_O, "LOST"));
+        y = mid + 134;
+    } else {
+        ll_add(ui_text(p, cx, y0 + 196, UI_MIDDLE, &font_bc600_190, UI_O, "LINK LOST"));
+        y = y0 + 246;
+    }
+    ll_add(ui_text(p, cx, y, UI_MIDDLE, &font_jp_32, UI_O, "通信断"));
+    n.ll_time = ui_text(p, cx, y + 56, UI_MIDDLE, &font_bc600_44, UI_WH, "");
+    ll_add(n.ll_time);
+    ll_add(ui_text(p, cx, y + 90, UI_MIDDLE, &font_bc600_22, UI_O, "OBD ADAPTER SILENT"));
+    for (int i = 0; i < n.ll_n; i++) ui_show(n.ll[i], false);
+}
+
 void scr_normal_create(lv_obj_t *p)
 {
-    if (DASH_PORTRAIT) create_portrait(p);
-    else               create_landscape(p);
+    if (DASH_PORTRAIT) { create_portrait(p);  create_link_lost(p, 72, 716); }
+    else               { create_landscape(p); create_link_lost(p, 36, 432); }
 }
 
 /* ------------------------------------------------------------------ what to show */
@@ -699,4 +736,9 @@ void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still)
         status_rows(n.st_txt, n.st_txt2, v.st, v.time);
     }
     ui_text_set(n.time, v.time);
+
+    /* link lost: the notice covers the gauges, which hold nothing true */
+    const bool lost = out->top == WARN_LINK_LOST;
+    if (lost) ui_text_set(n.ll_time, v.c_sub2);     /* "NO DATA FOR mm:ss" */
+    for (int i = 0; i < n.ll_n; i++) ui_show(n.ll[i], lost);
 }
