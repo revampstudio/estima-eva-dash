@@ -7,6 +7,7 @@
 #include "esp_err.h"
 #include "lvgl.h"
 #include "car_data.h"
+#include "triplog.h"
 
 /* ---- display.c: the RGB panel, LVGL and its task (esp_lvgl_port). NULL if the panel failed. */
 lv_display_t *display_init(void);
@@ -35,5 +36,10 @@ void car_link_snapshot(car_data_t *car);
 /* The clock the link stamps last_rx_ms with: milliseconds since dash_clock_reset(). */
 uint32_t dash_now_ms(void);
 void dash_clock_reset(void);
+
+/* ---- trip_log.c: firmware/logic/triplog.c into the "triplog" partition, from its own task.
+ * trip_log_second() never blocks; if the log fails it stops and the dashboard carries on. */
+void trip_log_start(void);
+void trip_log_second(const tlog_snap_t *snap);     /* once a second, car mode only */
 
 #endif

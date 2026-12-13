@@ -16,6 +16,8 @@ Board: GUITION (Sunton) ESP32-8048S050, the version without touch. Firmware: `bo
 
 It finds the serial port, writes `board/dist/eva-dash-esp32-8048s050.bin` (about half a minute) and then shows the board's log. Tap RESET on the board to see the log from the very start. Ctrl-] leaves the log; the board keeps running.
 
+**The partition table changed on 13 Dec 2026** (a trip-log partition was added). The next flash must be the **full image at 0x0** (what `./board/flash.sh` and the esptool commands below do), not the application alone at 0x10000 (`idf.py app-flash` or similar): an old partition table has no trip-log partition and the log would stay off. Flashing the full image does not touch the trip log itself, so later flashes keep the drives already logged.
+
 ## What you should see and hear on first boot
 
 With no OBD adapter in range, which is the case on a desk:
@@ -134,6 +136,30 @@ On Ubuntu 22.04 the `brltty` package grabs CH340 serial chips, and `/dev/ttyUSB0
 
 With the repo cloned on the laptop, `./board/flash.sh` does the same once esptool is on the PATH.
 
+## Trip log: reading the drives off the board
+
+The board keeps a log of every drive in its own flash, in the `triplog` partition (8 MB at 0x610000, `board/partitions.csv`): once a second every value it already reads from the car (r/min, speed, battery, coolant, intake air, throttle, fuel trims, O2, check-engine lamp and code counts), every warning as it comes on and goes off, the stored and pending codes when they change, and the link to the car lost and found. One session per power-on, starting when the ECU first answers (bench power-ups without the car start none). About 4.5 bytes a second, so the 8 MB holds roughly 500 hours of driving before the oldest is overwritten. A power cut loses at most the last 5 seconds. The format is described at the top of `firmware/logic/triplog.h`.
+
+Reading it does not change anything on the board. With the board on USB (the dashboard need not be running; esptool resets it into its bootloader and back):
+
+```
+# Linux laptop (esptool venv from the section above), about 3 minutes:
+~/esptool-venv/bin/python -m esptool --chip esp32s3 --port /dev/ttyUSB0 --baud 460800 \
+  read_flash 0x610000 0x800000 triplog.bin
+
+# a Mac, in the repo folder (the port is whatever `ls /dev/cu.usbserial-* /dev/cu.wchusbserial*` shows):
+. board/env.sh && python -m esptool --chip esp32s3 --port /dev/cu.usbserial-XXXX --baud 460800 \
+  read_flash 0x610000 0x800000 triplog.bin
+```
+
+Then decode it (Python 3, nothing to install; the script is `tools/triplog_decode.py` in the repo):
+
+```
+python3 tools/triplog_decode.py triplog.bin triplog-out
+```
+
+It writes `triplog-out/session-N.csv` for every session still in the log (one row a second: time since power-on, the values, and an events column with warnings, link and codes) and `triplog-out/session-N-summary.txt`: length, battery voltage min / average / max while idling and while driving, highest coolant and intake air temperature, and the warnings with their times. It prints the summaries too. A session marked "partial" has lost its beginning to the ring. A blank cell means there was no fresh reading that second (the link was down, or the ECU does not report that value).
+
 ## If flashing does not start: download mode by hand
 
 esptool normally resets the board into its bootloader by itself ("Connecting....."). If it gives up with "Failed to connect":
@@ -250,6 +276,7 @@ Hardware fixes, cheapest first:
 | WiFi join, TCP link to the adapter, reconnect back-off | Compiles. **Not tested**: no adapter was connected |
 | Anything in the car | **Not tested**; the car is at the mechanic |
 | Flashing from the Linux laptop | **Not tested**; the laptop was offline |
+| Trip log: format, ring, power-cut safety, Python decoder (`firmware/logic/triplog.c`, `tools/triplog_decode.py`) | Unit-tested on the Mac against a simulated NOR flash, including power cuts at over 1,300 points in erases, headers and frames. **Not tested on hardware**: real flash timing, whether an erase ever stalls the screen, a real power cut, and the read_flash dump |
 
 ## Where the pin numbers come from
 
@@ -275,8 +302,9 @@ The drivers are Espressif's: `esp_lcd` RGB panel driver and the I2S standard-mod
 | nvs | data | 0x9000 | 24 kB |
 | phy_init | data | 0xF000 | 4 kB |
 | factory | app | 0x10000 | 6 MB |
+| triplog | data (0x40) | 0x610000 | 8 MB (added 13 Dec 2026) |
 
-About 9.9 MB of the flash is left unused.
+About 1.9 MB at the end of the flash is left unused.
 
 - Static RAM: 124 kB of the 342 kB internal RAM before anything is allocated; in the emulator 269 kB internal and 7.3 MB PSRAM were free with the UI running and one framebuffer (the real build has two, so about 6.6 MB of PSRAM should be free: an estimate).
 

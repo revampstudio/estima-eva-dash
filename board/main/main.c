@@ -112,6 +112,28 @@ static void button_poll(uint32_t raw_now)
     }
 }
 
+/* ------------------------------------------------------------------ trip log */
+
+/* Car mode, once a second: what was read and which warnings are on, to the trip log (trip_log.c).
+ * Time is seconds since the board powered on. Nothing is logged until the ECU has answered once,
+ * so power-ups without the car do not start a session. */
+static void log_second(void)
+{
+    static uint32_t last = UINT32_MAX;
+    static bool seen_car;
+    static tlog_snap_t snap;
+    const uint32_t sec = raw_ms() / 1000u;
+    if (sec == last) return;
+    last = sec;
+    snap.link_ok = s_sim.car.link_stage == CAR_LINK_ECU && !warn_is_active(&s_sim.out, WARN_LINK_LOST);
+    if (snap.link_ok) seen_car = true;
+    if (!seen_car) return;
+    snap.t = sec;
+    snap.warn_active = s_sim.out.active;
+    snap.car = s_sim.car;
+    trip_log_second(&snap);
+}
+
 /* ------------------------------------------------------------------ the tick (LVGL task, every 20 ms) */
 
 static void tick(lv_timer_t *t)
@@ -160,6 +182,7 @@ static void tick(lv_timer_t *t)
             car_link_snapshot(&s_sim.car);
             s_sim.car.now_ms = now;
             warn_update(&s_sim.warn, &s_sim.car, &s_sim.out);
+            log_second();
             break;
     }
 
@@ -185,6 +208,7 @@ void app_main(void)
     if (err != ESP_OK) ESP_LOGW(TAG, "NVS: %s", esp_err_to_name(err));
 
     if (audio_init() != ESP_OK) ESP_LOGW(TAG, "no sound: the audio output did not start");
+    trip_log_start();
 
     if (!display_init()) {
         ESP_LOGE(TAG, "no display: stopping here. The log above says why.");

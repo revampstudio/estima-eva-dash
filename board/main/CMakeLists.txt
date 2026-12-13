@@ -8,7 +8,8 @@ set(LOGIC_SOURCES
     ${REPO}/firmware/logic/warn.c
     ${REPO}/firmware/logic/sound.c
     ${REPO}/firmware/logic/dtc.c            # includes the generated dtc_table.c itself
-    ${REPO}/firmware/logic/elm327.c)
+    ${REPO}/firmware/logic/elm327.c
+    ${REPO}/firmware/logic/triplog.c)
 
 # The sound clips: one sounds/<slot>.wav for every slot in SOUND_SLOT_TABLE (firmware/logic/sound.h),
 # linked into the app image. Nothing else in sounds/ goes in.
@@ -28,15 +29,15 @@ list(LENGTH SOUND_FILES SOUND_COUNT)
 message(STATUS "Sound clips embedded: ${SOUND_COUNT}")
 
 idf_component_register(
-    SRCS main.c display.c audio.c car_link.c
+    SRCS main.c display.c audio.c car_link.c trip_log.c
          ${LOGIC_SOURCES} ${UI_SOURCES} ${FONT_SOURCES} ${REPO}/sim/sim_data.c
     INCLUDE_DIRS . ${REPO}/firmware/logic ${REPO}/firmware/ui ${REPO}/firmware/fonts ${REPO}/sim
     EMBED_FILES ${SOUND_FILES}
     PRIV_REQUIRES esp_lcd esp_driver_i2s esp_driver_gpio esp_wifi esp_netif esp_event nvs_flash
-                  lwip esp_timer esp_psram heap)
+                  lwip esp_timer esp_psram heap esp_partition)
 
 # our own code is held to -Wall -Wextra (the generated font tables are data, not code)
-set(OWN main.c display.c audio.c car_link.c ${LOGIC_SOURCES} ${UI_SOURCES} ${REPO}/sim/sim_data.c)
+set(OWN main.c display.c audio.c car_link.c trip_log.c ${LOGIC_SOURCES} ${UI_SOURCES} ${REPO}/sim/sim_data.c)
 set_source_files_properties(${OWN} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 
 # Optional: force the mode from the command line instead of editing board_config.h, e.g.
