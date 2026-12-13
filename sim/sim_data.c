@@ -114,8 +114,8 @@ void sim_gallery(sim_t *s, warn_state_t st)
             sim_run_until(s, T(0, 0, 41));
             break;
 
-        case WARN_CHARGING_FAULT:       /* v2 screen 7 */
-            cruise_until(s, T(0, 14, 32), 8000);
+        case WARN_CHARGING_FAULT:       /* v2 screen 7 (under the limit for its whole hold time, plus 3 s) */
+            cruise_until(s, T(0, 14, 32), WARN_CHARGE_HOLD_MS + 3000u);
             set4(s, 2150, 64, 92, 12.3f);
             sim_run_until(s, T(0, 14, 32));
             break;
@@ -243,7 +243,7 @@ static const warn_state_t s_exp_multi[] = { WARN_BOOT, WARN_NORMAL, WARN_MISFIRE
                                             WARN_NORMAL, END };
 static const warn_state_t s_exp_demo[]  = { WARN_BOOT, WARN_ENGINE_NOT_STARTED, WARN_ENGINE_COLD,
                                             WARN_NORMAL, WARN_COOLANT_CAUTION, WARN_COOLANT_ALARM, WARN_COOLANT_CAUTION,
-                                            WARN_NORMAL, WARN_CHARGING_FAULT, WARN_NORMAL, WARN_LINK_LOST, WARN_NORMAL, END };
+                                            WARN_NORMAL, WARN_LINK_LOST, WARN_NORMAL, END };
 static const warn_state_t *const s_scn_exp[SCN_COUNT] = {
     s_exp_cold, s_exp_drive, s_exp_heat, s_exp_alt, s_exp_link, s_exp_multi, s_exp_demo };
 
@@ -467,9 +467,10 @@ void scenario_apply(scenario_t sc, uint32_t t_ms, sim_t *s)
             if (t > 10 && t < 50) { c->rpm = 3400 + 120 * sinf(t); c->speed_kmh = 58; c->throttle_pct = 62; }
             break;
 
-        case SCN_ALTERNATOR:            /* belt goes at 12 s; battery drains; engine dies at 55 s */
-            if (t >= 12) c->batt_v = ramp(t, 12, 55, 12.6f, 11.9f);
-            if (t >= 55) { c->rpm = 0; c->speed_kmh = ramp(t, 55, 62, 40, 0); c->batt_v = 11.5f; }
+        case SCN_ALTERNATOR:            /* belt goes at 6 s; battery drains (charging fault after 60 s
+                                           under 12.6 V, at 66 s); engine dies at 72 s */
+            if (t >= 6) c->batt_v = ramp(t, 6, 72, 12.5f, 11.9f);
+            if (t >= 72) { c->rpm = 0; c->speed_kmh = ramp(t, 72, 78, 40, 0); c->batt_v = 11.5f; }
             break;
 
         case SCN_LINK_LOSS:             /* adapter silent from 15 s to 30 s */

@@ -21,6 +21,8 @@
  *     like confirm, and it stands in for a confirm that is due on the same tick.
  *   - "confirm" plays when the self-check passes on to a healthy screen, and when the last
  *     caution, alarm or stored code is gone. "link_restored" plays on the first reply.
+ *   - The charging fault sounds at most once per drive (per sound_init(), i.e. per power-on):
+ *     later it shows on screen without a sound, and it never brings a confirm when it clears.
  *
  * sound_update() calls the functions at the bottom, which each platform provides (the Mac
  * simulator, the web page, later the ESP32's speaker driver). With no file in a slot they do nothing.
@@ -97,6 +99,7 @@ typedef struct {
     uint8_t      queued;
     uint32_t     busy_until;                    /* the one-shot now playing ends here (plus the gap) */
     uint8_t      playing_rank;                  /* ... and this is how urgent it is                  */
+    bool         charge_sounded;                /* the charging fault has had its one sound this drive */
 } sound_ctx_t;
 
 void sound_init(sound_ctx_t *ctx);

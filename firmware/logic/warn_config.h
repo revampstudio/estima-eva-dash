@@ -27,9 +27,16 @@
 /* ---- battery / charging ---------------------------------------------------------- */
 #define WARN_OVERVOLT_ON_V            15.0f   /* alarm above                                */
 #define WARN_OVERVOLT_OFF_V           14.8f   /* clears at or below                         */
-#define WARN_CHARGE_ON_V              13.2f   /* engine running and below: not charging     */
-#define WARN_CHARGE_OFF_V             13.4f   /* clears at or above                         */
-#define WARN_CHARGE_OFF_RPM          400.0f   /* ... or when the engine has stopped         */
+/* CHARGING FAULT, the two numbers to tune (from the trip log, tools/triplog_decode.py):
+ * with the engine running, the voltage must stay below WARN_CHARGE_ON_V for WARN_CHARGE_HOLD_MS
+ * without a break. A working alternator keeps this car above that even at idle with the air
+ * conditioning on (12.7 to 12.8 V seen on the adapter, which may read a little low); a dead one
+ * leaves the battery at 12.5 V or less and falling. Clears as soon as the voltage is back at or
+ * above the limit, or the engine stops. Sounds at most once per drive (firmware/logic/sound.c);
+ * after that it only shows on screen while it holds. */
+#define WARN_CHARGE_ON_V              12.6f   /* engine running and below: not charging     */
+#define WARN_CHARGE_HOLD_MS          60000u   /* ... for this long in a row                 */
+#define WARN_CHARGE_OFF_RPM          400.0f   /* clears when the engine has stopped         */
 #define WARN_LOWBATT_ON_V             11.8f   /* engine off and below                       */
 #define WARN_LOWBATT_OFF_V            12.0f   /* clears at or above (or engine started)     */
 
@@ -121,7 +128,7 @@
     X(OVER_REV,         3, ALARM,   REPEAT,      0u, "Over-rev")                \
     X(MISFIRE,          4, ALARM,   ONCE,        0u, "Misfire code")            \
     X(COOLANT_CAUTION,  5, CAUTION, ONCE,     2000u, "Coolant caution")         \
-    X(CHARGING_FAULT,   6, CAUTION, ONCE,     5000u, "Charging fault")          \
+    X(CHARGING_FAULT,   6, CAUTION, ONCE, WARN_CHARGE_HOLD_MS, "Charging fault")   \
     X(LOW_BATTERY,      7, CAUTION, ONCE,     2000u, "Low battery, engine off") \
     X(COLD_OVER_REV,    8, CAUTION, ONCE,     1000u, "Cold engine over-rev")    \
     X(IAT_HIGH,         9, CAUTION, ONCE,     5000u, "Intake air hot")          \

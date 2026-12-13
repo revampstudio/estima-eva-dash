@@ -163,7 +163,7 @@ static ev_t eval(warn_ctx_t *ctx, const car_data_t *c, warn_state_t s)
 
         case WARN_CHARGING_FAULT:
             NEED(CAR_F_RPM); NEED(CAR_F_BATT);
-            if (c->batt_v >= WARN_CHARGE_OFF_V) return EV_OFF;
+            if (c->batt_v >= WARN_CHARGE_ON_V) return EV_OFF;
             if (c->rpm <= WARN_CHARGE_OFF_RPM) {
                 /* engine stopped. If the battery is already under the low-battery limit, hand over
                  * to that state directly instead of showing "all normal" during its hold time. */

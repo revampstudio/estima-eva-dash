@@ -37,11 +37,12 @@ void sound_init(sound_ctx_t *ctx)
     ctx->playing_rank = RANK_IDLE;
 }
 
-/* something is wrong: a caution, an alarm or a stored code (link lost has its own "restored" sound) */
+/* something is wrong: a caution, an alarm or a stored code (link lost has its own "restored" sound;
+ * the charging fault sounds once per drive and never brings a confirm when it clears) */
 static bool trouble(const warn_out_t *out)
 {
     for (int s = WARN_NORMAL + 1; s < WARN_STATE_COUNT; s++) {
-        if (s == WARN_LINK_LOST || !warn_is_active(out, (warn_state_t)s)) continue;
+        if (s == WARN_LINK_LOST || s == WARN_CHARGING_FAULT || !warn_is_active(out, (warn_state_t)s)) continue;
         if (warn_rule_info((warn_state_t)s)->level >= WARN_LEVEL_CAUTION || s == WARN_CODES_STORED) return true;
     }
     return false;
@@ -85,7 +86,11 @@ void sound_update(sound_ctx_t *ctx, const warn_out_t *out, uint32_t now)
     if (r && r->sound == WARN_SOUND_ONCE) {
         bool fresh = !ctx->seen[top] || (uint32_t)(now - ctx->last_seen[top]) > WARN_SOUND_REANNOUNCE_MS;
         bool code = top == WARN_CHECK_ENGINE && (ctx->code_waiting || out->new_codes);
-        if ((appeared && fresh) || code) due(ctx, sound_slot_for_state(top), r->priority, now);
+        if (top == WARN_CHARGING_FAULT && ctx->charge_sounded) fresh = false;      /* once per drive */
+        if ((appeared && fresh) || code) {
+            due(ctx, sound_slot_for_state(top), r->priority, now);
+            if (top == WARN_CHARGING_FAULT) ctx->charge_sounded = true;
+        }
     }
     if (top == WARN_CHECK_ENGINE) ctx->code_waiting = false;
     else if (out->new_codes)      ctx->code_waiting = true;

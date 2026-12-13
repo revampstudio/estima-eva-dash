@@ -95,15 +95,32 @@ static void test_voltage(void)
     s.car.batt_v = 14.9f; RUN(s, 5000); TOP(s, WARN_OVER_VOLTAGE);
     s.car.batt_v = 14.8f; RUN(s, 100); TOP(s, WARN_NORMAL);
 
-    TEST("charging fault: running and under 13.2 V for 5 s, clears at 13.4 V");
+    TEST("charging fault: running and under 12.6 V for 60 s in a row, clears at 12.6 V");
     fresh(&s);
-    s.car.batt_v = 13.2f; RUN(s, 8000); TOP(s, WARN_NORMAL);
-    s.car.batt_v = 13.1f; RUN(s, 4900); TOP(s, WARN_NORMAL);
+    s.car.batt_v = 12.6f; RUN(s, 120000); TOP(s, WARN_NORMAL);
+    s.car.batt_v = 12.5f; RUN(s, 59900); TOP(s, WARN_NORMAL);
     RUN(s, 100); TOP(s, WARN_CHARGING_FAULT);
-    s.car.batt_v = 13.3f; RUN(s, 5000); TOP(s, WARN_CHARGING_FAULT);
-    s.car.batt_v = 13.4f; RUN(s, 100); TOP(s, WARN_NORMAL);
-    s.car.rpm = 500; s.car.speed_kmh = 0; s.car.batt_v = 12.5f; RUN(s, 8000);
+    s.car.batt_v = 12.6f; RUN(s, 100); TOP(s, WARN_NORMAL);
+    s.car.rpm = 500; s.car.speed_kmh = 0; s.car.batt_v = 12.0f; RUN(s, 120000);
     CHECK(!ON(s, WARN_CHARGING_FAULT));                                              /* needs rpm ABOVE 500 */
+
+    TEST("charging fault: the owner's idle with the air conditioning on (12.7 to 12.8 V, dips) never warns");
+    fresh(&s);
+    s.car.rpm = 720; s.car.speed_kmh = 0;
+    for (int i = 0; i < 600; i++) {                     /* 10 min: 12.7 / 12.8 V, a 12.5 V dip every 50 s */
+        s.car.batt_v = (i % 50) < 20 ? 12.5f : (i % 3) ? 12.7f : 12.8f;
+        sim_run(&s, 1000);
+        CHECK(!ON(s, WARN_CHARGING_FAULT));
+    }
+    s.car.batt_v = 13.1f; RUN(s, 600000); CHECK(!ON(s, WARN_CHARGING_FAULT));      /* the old nag: 13.1 V */
+
+    TEST("charging fault: a dead alternator (12.4 V falling) is caught after 60 s");
+    fresh(&s);
+    for (int i = 0; i < 59; i++) { s.car.batt_v = 12.4f - 0.002f * (float)i; sim_run(&s, 1000); }
+    CHECK(!ON(s, WARN_CHARGING_FAULT));
+    sim_run(&s, 1100); TOP(s, WARN_CHARGING_FAULT);
+    s.car.batt_v = 12.5f; s.car.valid &= (uint16_t)~CAR_F_BATT; sim_run(&s, 500);      /* brief drop-out: holds */
+    TOP(s, WARN_CHARGING_FAULT);
 
     TEST("low battery: engine off and under 11.8 V for 2 s, clears at 12.0 V or on start");
     fresh(&s);
@@ -118,7 +135,7 @@ static void test_voltage(void)
 
     TEST("charging fault hands over to low battery when the engine stops");
     fresh(&s);
-    s.car.batt_v = 11.6f; RUN(s, 6000); TOP(s, WARN_CHARGING_FAULT);
+    s.car.batt_v = 11.6f; RUN(s, WARN_CHARGE_HOLD_MS + 1000u); TOP(s, WARN_CHARGING_FAULT);
     s.car.rpm = 0; s.car.speed_kmh = 0;
     RUN(s, 1000); TOP(s, WARN_CHARGING_FAULT);                                  /* no "all normal" gap */
     RUN(s, 1500); TOP(s, WARN_LOW_BATTERY);
@@ -322,7 +339,7 @@ static void test_priority(void)
     TEST("alarm beats caution beats info");
     fresh(&s);
     s.car.pending_count = 1; s.car.pending[0] = 0x0171; sim_tick(&s, 100); TOP(s, WARN_PENDING_CODES);   /* info */
-    s.car.batt_v = 12.5f; RUN(s, 5000); TOP(s, WARN_CHARGING_FAULT);            /* caution over info */
+    s.car.batt_v = 12.5f; RUN(s, WARN_CHARGE_HOLD_MS); TOP(s, WARN_CHARGING_FAULT);  /* caution over info */
     CHECK(ON(s, WARN_PENDING_CODES));
     s.car.pending_count = 2; s.car.pending[1] = 0x0301; sim_tick(&s, 100); TOP(s, WARN_MISFIRE);   /* alarm over caution */
     CHECK(ON(s, WARN_CHARGING_FAULT) && ON(s, WARN_PENDING_CODES));
@@ -566,7 +583,7 @@ static void test_sounds(void)
     s.car.coolant_c = 113; slot_tick(&s, &snd, 3000);
     TOP(s, WARN_COOLANT_ALARM);
     CHECK(s_looping == SOUND_ALARM && s_played[SOUND_CAUTION] == 0);        /* coolant caution is true underneath: silent */
-    s.car.batt_v = 12.5f; slot_tick(&s, &snd, 8000);
+    s.car.batt_v = 12.5f; slot_tick(&s, &snd, WARN_CHARGE_HOLD_MS + 3000u);
     CHECK(ON(s, WARN_CHARGING_FAULT) && s_played[SOUND_CAUTION] == 0);      /* so is the charging fault */
     s.car.coolant_c = 90; slot_tick(&s, &snd, 300);
     TOP(s, WARN_CHARGING_FAULT);
@@ -583,9 +600,25 @@ static void test_sounds(void)
     s.car.pending_count = 1; slot_tick(&s, &snd, 8000);                      /* covered for 8 s this time */
     CHECK(s_played[SOUND_WARNING] == 1);                                     /* the misfire screen itself was away only 3 s */
     s.car.pending_count = 0; slot_tick(&s, &snd, 1000);
-    TOP(s, WARN_CHARGING_FAULT); CHECK(s_played[SOUND_CAUTION] == 2);        /* announced again */
-    s.car.batt_v = 14.0f; slot_tick(&s, &snd, 1000);
-    TOP(s, WARN_NORMAL); CHECK(s_played[SOUND_CONFIRM] == 2);
+    TOP(s, WARN_CHARGING_FAULT); CHECK(s_played[SOUND_CAUTION] == 1);        /* the charging fault: once per drive */
+    slot_tick(&s, &snd, 10000);
+    TOP(s, WARN_CHARGING_FAULT);
+    int confirms = s_played[SOUND_CONFIRM];
+    s.car.batt_v = 14.0f; slot_tick(&s, &snd, 10000);
+    TOP(s, WARN_NORMAL); CHECK(s_played[SOUND_CONFIRM] == confirms);         /* the charging fault clearing: no confirm */
+
+    TEST("sounds: charging fault sounds once per drive, then shows silently while it holds");
+    slot_fresh(&s, &snd);
+    for (int k = 0; k < 4; k++) {
+        s.car.batt_v = 12.4f; slot_tick(&s, &snd, WARN_CHARGE_HOLD_MS + 500u);
+        TOP(s, WARN_CHARGING_FAULT);
+        s.car.batt_v = 13.9f; slot_tick(&s, &snd, 30000);
+        TOP(s, WARN_NORMAL);
+    }
+    CHECK(s_played[SOUND_CAUTION] == 1 && s_played[SOUND_CONFIRM] == 1);    /* start-up confirm only */
+    slot_fresh(&s, &snd);                                                    /* next drive: it may sound again */
+    s.car.batt_v = 12.4f; slot_tick(&s, &snd, WARN_CHARGE_HOLD_MS + 500u);
+    CHECK(s_played[SOUND_CAUTION] == 1);
 
     TEST("sounds: two due together play one after the other, most urgent first");
     slot_fresh(&s, &snd);
@@ -610,8 +643,8 @@ static void test_sounds(void)
     CHECK(s_logged == 1 && s_log[0].slot == SOUND_WARNING);                   /* link_restored never plays late */
     slot_fresh(&s, &snd);
     s_clip_ms[SOUND_CONFIRM] = 5000;
-    s.car.batt_v = 12.5f; slot_tick(&s, &snd, 6000);                          /* caution, then it clears: confirm (long) */
-    s.car.batt_v = 14.1f; slot_tick(&s, &snd, 300);
+    s.car.coolant_c = 106; slot_tick(&s, &snd, 3000);                         /* caution, then it clears: confirm (long) */
+    s.car.coolant_c = 92; slot_tick(&s, &snd, 300);
     CHECK(s_played[SOUND_CONFIRM] == 2);
     s_logged = 0;
     s.car.pending_count = 1; s.car.pending[0] = 0x0302; slot_tick(&s, &snd, 200);
@@ -765,10 +798,10 @@ static void test_engine_not_started(void)
     sound_ctx_t snd;
 #define CHIMES (s_played[SOUND_NOTICE])
 
-    TEST("thresholds unchanged: low battery under 11.8 V engine off, charging fault over 500 r/min under 13.2 V for 5 s");
+    TEST("thresholds: low battery under 11.8 V engine off, charging fault over 500 r/min under 12.6 V for 60 s");
     CHECK(WARN_LOWBATT_ON_V == 11.8f && WARN_ENGINE_OFF_RPM == 50.0f);
-    CHECK(WARN_CHARGE_ON_V == 13.2f && WARN_ENGINE_RUN_RPM == 500.0f);
-    CHECK(warn_rule_info(WARN_CHARGING_FAULT)->hold_ms == 5000u);
+    CHECK(WARN_CHARGE_ON_V == 12.6f && WARN_ENGINE_RUN_RPM == 500.0f);
+    CHECK(warn_rule_info(WARN_CHARGING_FAULT)->hold_ms == 60000u);
     CHECK(warn_rule_info(WARN_LOW_BATTERY)->level == WARN_LEVEL_CAUTION);
     CHECK(warn_rule_info(WARN_LOW_BATTERY)->sound == WARN_SOUND_ONCE);
 

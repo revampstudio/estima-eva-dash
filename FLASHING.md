@@ -30,7 +30,7 @@ With no OBD adapter in range, which is the case on a desk:
 | 40 s | Orange band: coolant caution | `caution`: rising whoop |
 | 44 s | Full-screen red coolant alarm | `alarm`: klaxon, repeating for 6 s |
 | 50 s, 54 s | Back to caution, then normal | `caution`, then `confirm` |
-| 61 s, 65 s | Charging fault, then normal | `caution`, then `confirm` |
+| 56 to 64 s | Battery dips to 12.3 to 12.5 V: "CHARGE LOW" under the battery value only (a real charging fault needs 60 s in a row, so no band and no sound here) | |
 | 70 s | Link lost: orange band, dashed values, "RECONNECTING // TRY n" | `link_lost`: three beeps |
 | 75 s | Normal again | `link_restored`: three rising notes |
 | 79 s | Starts again from the self-check | |

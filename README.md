@@ -35,7 +35,7 @@ To rebuild it: `brew install emscripten`, then `./build-web.sh`. The page shell 
 
 ### Demo drive and the video
 
-Scenario 7 is one 79 s drive through the main screens: self-check, cold engine, normal driving (with one hard acceleration through 4000 r/min at 27 s, for the high-revs cue), coolant caution, coolant alarm, recovery, charging fault, link lost, reconnect. The data is fed the way a WiFi ELM327 on K-line would feed it: one reply every 125 ms, so RPM arrives 3 times a second, speed twice, coolant and battery once, each in the steps the ECU reports (whole km/h, whole degrees, 0.1 V) with a little noise. The car behind it is made up (`sim/sim_data.c`), and it warms up in 15 s where a real engine takes minutes.
+Scenario 7 is one 79 s drive through the main screens: self-check, cold engine, normal driving (with one hard acceleration through 4000 r/min at 27 s, for the high-revs cue), coolant caution, coolant alarm, recovery, a short battery dip (shown only as "CHARGE LOW" under the battery value: the charging fault needs 60 s), link lost, reconnect. The data is fed the way a WiFi ELM327 on K-line would feed it: one reply every 125 ms, so RPM arrives 3 times a second, speed twice, coolant and battery once, each in the steps the ECU reports (whole km/h, whole degrees, 0.1 V) with a little noise. The car behind it is made up (`sim/sim_data.c`), and it warms up in 15 s where a real engine takes minutes.
 
 `ui/demo-drive.mp4` is that drive recorded from the LVGL framebuffer, not from a screen: `./run-sim.sh --record demo` steps the clock 1/30 s per frame, so the video is 30 frames a second and the same on every run. Its sound track is not edited in: the recorder runs the same `sound_update()` as the simulator on that clock and mixes the clips in `sounds/` with the simulator's own mixer, 735 samples per frame, so each sound starts on the frame its screen appears. It prints the timeline of screens and sounds as it goes.
 
@@ -115,7 +115,7 @@ Every number below lives in one file, `firmware/logic/warn_config.h`. Change it 
 | 3 | Over-rev | Above 6000 r/min | Below 5800 r/min | none | Alarm | Red band, red segments blink (v2 screen 10) | Repeats |
 | 4 | Misfire code | Stored or pending P0300 to P0304 | Code gone | none | Alarm | Red band (new) | Once |
 | 5 | Coolant caution | Coolant 105 °C or more | Below 102 °C | 2 s | Caution | Orange band (v2 screen 3) | Once |
-| 6 | Charging fault | Above 500 r/min and battery under 13.2 V | 13.4 V or more, or engine stopped | 5 s | Caution | Orange band (v2 screen 7) | Once |
+| 6 | Charging fault | Above 500 r/min and battery under 12.6 V (`WARN_CHARGE_ON_V`) | 12.6 V or more, or engine stopped | 60 s in a row (`WARN_CHARGE_HOLD_MS`) | Caution | Orange band (v2 screen 7), stays while it holds | Once per drive, no confirm when it clears |
 | 7 | Low battery, engine off | Under 50 r/min and battery under 11.8 V | 12.0 V or more, or engine started | 2 s | Caution | Full screen, orange (v2 screen 6) | Once |
 | 8 | Cold engine over-rev | Coolant under 60 °C and above 3000 r/min | Below 2800 r/min, or coolant 62 °C | 1 s | Caution | Orange band, marker at 3000 (new) | Once |
 | 9 | Intake air hot | Intake air 70 °C or more | Below 65 °C | 5 s | Caution | Orange band, value in lower-right tile (new) | Once |
