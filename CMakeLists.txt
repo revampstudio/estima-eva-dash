@@ -14,7 +14,7 @@ endif()
 
 # --- the warning state machine: plain C, no LVGL -------------------------------------------
 add_library(dash_logic STATIC firmware/logic/warn.c firmware/logic/sound.c firmware/logic/dtc.c
-  firmware/logic/elm327.c)
+  firmware/logic/elm327.c firmware/logic/triplog.c)
 target_include_directories(dash_logic PUBLIC firmware/logic)
 target_compile_options(dash_logic PRIVATE -Wall -Wextra)
 
@@ -32,9 +32,13 @@ target_link_libraries(dash_rules dash_logic)
 add_executable(dash_elm_tests tests/test_elm.c)
 target_link_libraries(dash_elm_tests dash_logic m)
 target_compile_options(dash_elm_tests PRIVATE -Wall -Wextra)
+add_executable(dash_triplog_tests tests/test_triplog.c)
+target_link_libraries(dash_triplog_tests dash_logic m)
+target_compile_options(dash_triplog_tests PRIVATE -Wall -Wextra)
 enable_testing()
 add_test(NAME warn_state_machine COMMAND dash_tests)
 add_test(NAME elm327_link COMMAND dash_elm_tests)
+add_test(NAME trip_log COMMAND dash_triplog_tests)
 
 option(DASH_TESTS_ONLY "Build only the state-machine tests (no LVGL, no SDL)" OFF)
 if(DASH_TESTS_ONLY)
