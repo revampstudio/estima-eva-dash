@@ -29,7 +29,7 @@ Picked by ear on 25 Nov 2026. `python3 tools/gen_tones.py out/` regenerates the 
 |---|---|---|---|---|
 | boot | `sounds/boot.wav` | once | Power-on, as the start-up self-check begins | about 2 s |
 | confirm | `sounds/confirm.wav` | once | Self-check passed with nothing wrong; and when the last caution, alarm or stored code is gone | about 0.5 s |
-| caution | `sounds/caution.wav` | once | A caution takes the screen: coolant caution, charging fault, low battery, cold engine over-rev, intake air hot, throttle sensor, O2 sensor, fuel trim lean or rich | about 1 s |
+| caution | `sounds/caution.wav` | once | A caution takes the screen: coolant caution, charging fault, low battery, cold engine over-rev, throttle sensor, O2 sensor, fuel trim lean or rich | about 1 s |
 | warning | `sounds/warning.wav` | once | An alarm that sounds once takes the screen: over-voltage, misfire code | about 1.5 s |
 | alarm | `sounds/alarm.wav` | repeats | Coolant alarm or over-rev, for as long as it owns the screen | about 1 s per repeat |
 | check_engine | `sounds/check_engine.wav` | once | The fault-code page appears; and each new stored code while it is up | about 1.5 s |

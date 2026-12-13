@@ -11,7 +11,6 @@ V2 = [("BOOT", "1. Start-up self-check"), ("NORMAL", "2. Normal driving"),
       ("LINK_LOST", "11. Link lost"), ("SENSOR_FAULT", "12. Sensor fault")]
 NEW = [("MISFIRE", "Misfire code (alarm band)", "A stored or pending P0300-P0304. Red band; RPM digits off-white."),
        ("COLD_OVER_REV", "Cold engine over-rev (caution band)", "Above 3000 r/min while under 60 °C. Marker at 3000 as on screen 5."),
-       ("IAT_HIGH", "Intake air hot (caution band)", "70 °C or more. The lower-right tile shows the intake air temperature; battery voltage moves to its caption."),
        ("TPS_FAULT", "Throttle sensor fault (caution band)", "Throttle reading missing or out of range. Same '---' treatment as screen 12, in the lower-right tile."),
        ("O2_SENSOR_FAULT", "O2 sensor not switching (caution band)", "No rich/lean switch for 90 s on a warm running engine."),
        ("FUEL_TRIM_LEAN", "Fuel trim lean (caution band)", "Short-term + long-term trim at +25 % or more for 10 s."),

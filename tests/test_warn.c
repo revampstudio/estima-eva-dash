@@ -177,13 +177,10 @@ static void test_revs(void)
 static void test_added_sensors(void)
 {
     static sim_t s;
-    TEST("intake air hot: 70 C for 5 s, clears below 65 C");
+    TEST("intake air temperature is not a warning: 80 C for 10 min, nothing on screen, no sound");
     fresh(&s);
-    s.car.iat_c = 69.9f; RUN(s, 8000); TOP(s, WARN_NORMAL);
-    s.car.iat_c = 70; RUN(s, 4900); TOP(s, WARN_NORMAL);
-    RUN(s, 100); TOP(s, WARN_IAT_HIGH);
-    s.car.iat_c = 65; RUN(s, 3000); TOP(s, WARN_IAT_HIGH);
-    s.car.iat_c = 64.9f; sim_tick(&s, 100); TOP(s, WARN_NORMAL);
+    s.car.iat_c = 80; RUN(s, 600000); TOP(s, WARN_NORMAL);
+    for (int i = 0; i < WARN_STATE_COUNT; i++) CHECK(!ON(s, i) || i == WARN_NORMAL);
 
     TEST("fuel trim lean: +25 % total for 10 s, clears below +20 %");
     fresh(&s);
@@ -348,12 +345,11 @@ static void test_priority(void)
 
     TEST("cautions among themselves");
     fresh(&s);
-    s.car.dtc_count = 1; s.car.dtc[0] = 0x0420;
     s.car.iat_c = 80; s.car.stft_pct = 30;
     RUN(s, 12000);
-    TOP(s, WARN_IAT_HIGH);
-    CHECK(ON(s, WARN_FUEL_TRIM_LEAN) && ON(s, WARN_CHECK_ENGINE));
-    s.car.iat_c = 30; sim_tick(&s, 100); TOP(s, WARN_FUEL_TRIM_LEAN);
+    TOP(s, WARN_FUEL_TRIM_LEAN);                                              /* intake 80 C: no warning */
+    s.car.dtc_count = 1; s.car.dtc[0] = 0x0420; RUN(s, 2000);
+    TOP(s, WARN_FUEL_TRIM_LEAN); CHECK(ON(s, WARN_CHECK_ENGINE));            /* check engine waits underneath */
     s.car.stft_pct = 0; sim_tick(&s, 100); TOP(s, WARN_CHECK_ENGINE);
     s.car.coolant_c = 106; RUN(s, 2000); TOP(s, WARN_COOLANT_CAUTION);
 

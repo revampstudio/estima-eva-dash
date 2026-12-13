@@ -42,7 +42,7 @@ extern "C" {
 #define SOUND_SLOT_TABLE(X) \
     X(BOOT,          "boot",          ONCE, 2.0f, "Power-on, as the start-up self-check begins")                              \
     X(CONFIRM,       "confirm",       ONCE, 0.5f, "Self-check passed with nothing wrong; and when the last caution, alarm or stored code is gone") \
-    X(CAUTION,       "caution",       ONCE, 1.0f, "A caution takes the screen: coolant caution, charging fault, low battery, cold over-rev, intake air hot, throttle sensor, O2 sensor, fuel trim lean / rich") \
+    X(CAUTION,       "caution",       ONCE, 1.0f, "A caution takes the screen: coolant caution, charging fault, low battery, cold over-rev, throttle sensor, O2 sensor, fuel trim lean / rich") \
     X(WARNING,       "warning",       ONCE, 1.5f, "An alarm that sounds once takes the screen: over-voltage, misfire code")   \
     X(ALARM,         "alarm",         LOOP, 1.0f, "Coolant alarm or over-rev, repeats while it owns the screen")              \
     X(CHECK_ENGINE,  "check_engine",  ONCE, 1.5f, "The fault-code page appears; and each new stored code while it is up")     \

@@ -187,12 +187,6 @@ static ev_t eval(warn_ctx_t *ctx, const car_data_t *c, warn_state_t s)
             if (c->coolant_c < WARN_COLD_BELOW_C && c->rpm > WARN_COLD_REV_ON_RPM) return EV_ON;
             return EV_KEEP;
 
-        case WARN_IAT_HIGH:
-            NEED(CAR_F_IAT);
-            if (c->iat_c >= WARN_IAT_ON_C) return EV_ON;
-            if (c->iat_c < WARN_IAT_OFF_C) return EV_OFF;
-            return EV_KEEP;
-
         case WARN_TPS_FAULT:
             /* The throttle value itself is the subject: missing or out of range IS the fault. */
             if (!(c->supported & CAR_F_THROTTLE)) return EV_OFF;

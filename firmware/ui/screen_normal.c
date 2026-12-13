@@ -3,7 +3,7 @@
  *
  * As in the mock-up, a warning changes only: the header line (text, or a solid band), the
  * colour of one tile's digits, that tile's two caption lines, and the status line.
- * States about a value that has no tile of its own (intake air, fuel trim, throttle, O2)
+ * States about a value that has no tile of its own (fuel trim, throttle, O2)
  * borrow the lower-right tile; the battery voltage then moves to that tile's second caption.
  */
 #include "screens.h"
@@ -504,17 +504,6 @@ static void build(vm_t *v, const car_data_t *car, const warn_out_t *out)
             snprintf(v->st, sizeof v->st, "STATUS: %s SIGNAL%s MISSING // 信号異常", what, d == (d & -d) ? "" : "S");
             break;
         }
-
-        case WARN_IAT_HIGH:
-            band(v, 1, "INTAKE AIR HOT %d " DEGC " // 吸気高温", round_i(car->iat_c));
-            aux_other(v, car, "INTAKE AIR", "吸気温", DEGC, -20.0f, 100.0f, car->iat_c, true);
-            snprintf(v->aux_val, sizeof v->aux_val, "%d", round_i(car->iat_c));
-            v->aux_marks = 1; v->aux_mark[0] = WARN_IAT_ON_C;
-            strcpy(v->aux_lab[0], "-20"); snprintf(v->aux_lab[1], 8, "%.0f", (double)WARN_IAT_ON_C); strcpy(v->aux_lab[3], "100");
-            snprintf(v->aux_sub1, sizeof v->aux_sub1, "OVER %.0f " DEGC " // HEAT SOAK", (double)WARN_IAT_ON_C);
-            v->st_col = UI_O;
-            strcpy(v->st, "STATUS: INTAKE AIR HOT // LESS POWER // 吸気高温");
-            break;
 
         case WARN_FUEL_TRIM_LEAN:
         case WARN_FUEL_TRIM_RICH: {

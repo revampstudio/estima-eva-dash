@@ -174,13 +174,6 @@ void sim_gallery(sim_t *s, warn_state_t st)
             sim_run_until(s, T(0, 2, 5));
             break;
 
-        case WARN_IAT_HIGH:
-            cruise_until(s, T(0, 52, 18), 10000);
-            set4(s, 780, 8, 97, 13.9f);
-            c->iat_c = 74;
-            sim_run_until(s, T(0, 52, 18));
-            break;
-
         case WARN_TPS_FAULT:
             cruise_until(s, T(0, 14, 32), 5000);
             c->valid &= (uint16_t)~CAR_F_THROTTLE;

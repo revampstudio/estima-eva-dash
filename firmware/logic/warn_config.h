@@ -48,9 +48,8 @@
 #define WARN_HIGH_REV_REARM_RPM     3700.0f   /* ... and it can sound again once they have
                                                  been below this                            */
 
-/* ---- intake air --------------------------------------------------------------------- */
-#define WARN_IAT_ON_C                 70.0f   /* caution at or above                        */
-#define WARN_IAT_OFF_C                65.0f   /* clears below                               */
+/* Intake air temperature is not a warning (removed 13 Dec 2026: it was a caution at 70 C held
+ * 5 s, clearing below 65 C). It is still read and kept in the trip log. */
 
 /* ---- fuel trim (short-term + long-term, bank 1) -------------------------------------- */
 #define WARN_TRIM_LEAN_ON_PCT         25.0f   /* lean at or above  (+ = ECU adding fuel)    */
@@ -131,17 +130,16 @@
     X(CHARGING_FAULT,   6, CAUTION, ONCE, WARN_CHARGE_HOLD_MS, "Charging fault")   \
     X(LOW_BATTERY,      7, CAUTION, ONCE,     2000u, "Low battery, engine off") \
     X(COLD_OVER_REV,    8, CAUTION, ONCE,     1000u, "Cold engine over-rev")    \
-    X(IAT_HIGH,         9, CAUTION, ONCE,     5000u, "Intake air hot")          \
-    X(TPS_FAULT,       10, CAUTION, ONCE,     2000u, "Throttle sensor fault")   \
-    X(O2_SENSOR_FAULT, 11, CAUTION, ONCE,    90000u, "O2 sensor not switching") \
-    X(FUEL_TRIM_LEAN,  12, CAUTION, ONCE,    10000u, "Fuel trim lean")          \
-    X(FUEL_TRIM_RICH,  13, CAUTION, ONCE,    10000u, "Fuel trim rich")          \
-    X(CHECK_ENGINE,    14, CAUTION, ONCE,        0u, "Check engine")            \
-    X(SENSOR_FAULT,    15, CAUTION, NONE,        0u, "Sensor fault")            \
-    X(ENGINE_NOT_STARTED, 16, INFO, NONE,     1000u, "Engine not started")      \
-    X(CODES_STORED,    17, INFO,    NONE,        0u, "Fault codes stored")      \
-    X(PENDING_CODES,   18, INFO,    NONE,        0u, "Pending fault codes")     \
-    X(ENGINE_COLD,     19, INFO,    NONE,        0u, "Engine cold")             \
-    X(LONG_IDLE,       20, INFO,    NONE,   600000u, "Long idle")
+    X(TPS_FAULT,        9, CAUTION, ONCE,     2000u, "Throttle sensor fault")   \
+    X(O2_SENSOR_FAULT, 10, CAUTION, ONCE,    90000u, "O2 sensor not switching") \
+    X(FUEL_TRIM_LEAN,  11, CAUTION, ONCE,    10000u, "Fuel trim lean")          \
+    X(FUEL_TRIM_RICH,  12, CAUTION, ONCE,    10000u, "Fuel trim rich")          \
+    X(CHECK_ENGINE,    13, CAUTION, ONCE,        0u, "Check engine")            \
+    X(SENSOR_FAULT,    14, CAUTION, NONE,        0u, "Sensor fault")            \
+    X(ENGINE_NOT_STARTED, 15, INFO, NONE,     1000u, "Engine not started")      \
+    X(CODES_STORED,    16, INFO,    NONE,        0u, "Fault codes stored")      \
+    X(PENDING_CODES,   17, INFO,    NONE,        0u, "Pending fault codes")     \
+    X(ENGINE_COLD,     18, INFO,    NONE,        0u, "Engine cold")             \
+    X(LONG_IDLE,       19, INFO,    NONE,   600000u, "Long idle")
 
 #endif

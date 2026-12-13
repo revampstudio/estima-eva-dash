@@ -118,20 +118,19 @@ Every number below lives in one file, `firmware/logic/warn_config.h`. Change it 
 | 6 | Charging fault | Above 500 r/min and battery under 12.6 V (`WARN_CHARGE_ON_V`) | 12.6 V or more, or engine stopped | 60 s in a row (`WARN_CHARGE_HOLD_MS`) | Caution | Orange band (v2 screen 7), stays while it holds | Once per drive, no confirm when it clears |
 | 7 | Low battery, engine off | Under 50 r/min and battery under 11.8 V | 12.0 V or more, or engine started | 2 s | Caution | Full screen, orange (v2 screen 6) | Once |
 | 8 | Cold engine over-rev | Coolant under 60 °C and above 3000 r/min | Below 2800 r/min, or coolant 62 °C | 1 s | Caution | Orange band, marker at 3000 (new) | Once |
-| 9 | Intake air hot | Intake air 70 °C or more | Below 65 °C | 5 s | Caution | Orange band, value in lower-right tile (new) | Once |
-| 10 | Throttle sensor fault | Throttle reading missing, under 1 % or over 99 % | Valid reading | 2 s | Caution | Orange band, "---" in lower-right tile (new) | Once |
-| 11 | O2 sensor not switching | Warm running engine, O2 voltage stays on one side of 0.45 V | First switch | 90 s | Caution | Orange band, value in lower-right tile (new) | Once |
-| 12 | Fuel trim lean | Short + long term trim +25 % or more, warm running engine | Below +20 % | 10 s | Caution | Orange band, value in lower-right tile (new) | Once |
-| 13 | Fuel trim rich | Short + long term trim -25 % or less, warm running engine | Above -20 % | 10 s | Caution | Orange band, value in lower-right tile (new) | Once |
-| 14 | Check engine | A stored fault code not seen before (also codes found at start-up, and on request) | After one turn through the codes at 4 s each, 10 s at least, counted only while the page is on screen; or no stored codes | none | Caution | Full screen, orange, one code every 4 s (v2 screen 9) | Once when the page appears, and for each new code |
-| 15 | Sensor fault | Coolant, RPM, speed or battery value missing or implausible for 2 s | Value back | none | Caution | Orange band, "---" in that tile (v2 screen 12) | No |
-| 16 | Fault codes stored | One or more stored fault codes | No stored codes | none | Info | Header and status text in orange: the reminder left when the check-engine page has had its time (new) | No |
-| 17 | Pending fault codes | A pending code that is not also stored | No such code | none | Info | Header and status text with the code (new) | No |
-| 18 | Engine cold | Above 500 r/min and coolant under 60 °C | 62 °C or more, or engine stopped | none | Info | Header and status text, marker at 3000 (v2 screen 5) | No |
-| 19 | Long idle | Above 500 r/min and under 1 km/h | 3 km/h or more, or engine stopped | 10 min | Info | Header and status text (new) | No |
+| 9 | Throttle sensor fault | Throttle reading missing, under 1 % or over 99 % | Valid reading | 2 s | Caution | Orange band, "---" in lower-right tile (new) | Once |
+| 10 | O2 sensor not switching | Warm running engine, O2 voltage stays on one side of 0.45 V | First switch | 90 s | Caution | Orange band, value in lower-right tile (new) | Once |
+| 11 | Fuel trim lean | Short + long term trim +25 % or more, warm running engine | Below +20 % | 10 s | Caution | Orange band, value in lower-right tile (new) | Once |
+| 12 | Fuel trim rich | Short + long term trim -25 % or less, warm running engine | Above -20 % | 10 s | Caution | Orange band, value in lower-right tile (new) | Once |
+| 13 | Check engine | A stored fault code not seen before (also codes found at start-up, and on request) | After one turn through the codes at 4 s each, 10 s at least, counted only while the page is on screen; or no stored codes | none | Caution | Full screen, orange, one code every 4 s (v2 screen 9) | Once when the page appears, and for each new code |
+| 14 | Sensor fault | Coolant, RPM, speed or battery value missing or implausible for 2 s | Value back | none | Caution | Orange band, "---" in that tile (v2 screen 12) | No |
+| 15 | Fault codes stored | One or more stored fault codes | No stored codes | none | Info | Header and status text in orange: the reminder left when the check-engine page has had its time (new) | No |
+| 16 | Pending fault codes | A pending code that is not also stored | No such code | none | Info | Header and status text with the code (new) | No |
+| 17 | Engine cold | Above 500 r/min and coolant under 60 °C | 62 °C or more, or engine stopped | none | Info | Header and status text, marker at 3000 (v2 screen 5) | No |
+| 18 | Long idle | Above 500 r/min and under 1 km/h | 3 km/h or more, or engine stopped | 10 min | Info | Header and status text (new) | No |
 | cue | High revs | Revs rise through 4000 r/min | Ready again once the revs have been below 3700 r/min | none | none | No screen, no level: the r/min numeral goes off-white for 0.4 s | Once per rise |
 
-With the start-up self-check and normal driving that makes 22 states. High revs is not one of them: it is a sound cue and never owns the screen (see below). Also in the header: the self-check times (boot screen for at least 3 s, gives up after 20 s), the plausibility window of every value, and "warm" for the fuel trim and O2 checks (coolant 70 °C).
+With the start-up self-check and normal driving that makes 21 states. High revs is not one of them: it is a sound cue and never owns the screen (see below). Intake air temperature is not a warning (until 13 Dec 2026 it was a caution at 70 °C held 5 s); it is still read and kept in the trip log. Also in the header: the self-check times (boot screen for at least 3 s, gives up after 20 s), the plausibility window of every value, and "warm" for the fuel trim and O2 checks (coolant 70 °C).
 
 The Sound column means: "Once" plays when the state takes the screen, "Repeats" plays for as long as it owns the screen. The full rule is under Sounds below.
 
