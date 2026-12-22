@@ -85,6 +85,7 @@
 #define WARN_PLAUS_O2_MAX             1.25f
 
 /* ---- times ----------------------------------------------------------------------------------- */
+#define WARN_CAUTION_FLASH_MS        3500u    /* full-screen intro, visual only             */
 #define WARN_LINK_TIMEOUT_MS         3000u    /* no reply for this long = link lost         */
 #define WARN_FIELD_DEAD_MS           2000u    /* a value missing this long = sensor fault;
                                                  shorter drop-outs freeze the rules that use it */

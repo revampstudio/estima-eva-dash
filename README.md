@@ -105,15 +105,17 @@ The firmware entry points are few: `dash_ui_init()` once at start, then `warn_up
 
 ## Warning rules
 
+Each new caution opens with 3.5 seconds of the full red alarm layout before the usual display listed below. Clearing ends it immediately. Higher-priority conditions take precedence and pause hidden introductions. Reopening saved codes manually skips the flash. Sound and severity stay unchanged. Info notices skip the intro.
+
 Every number below lives in one file, `firmware/logic/warn_config.h`. Change it there and mirror it here (`build/sim/dash_rules` prints the priority, level, hold and sound columns from the header).
 
 | Priority | State | Starts when | Clears when | Hold | Level | How it shows | Sound |
 |---|---|---|---|---|---|---|---|
 | layer | Link lost | No reply from the adapter for 3 s | First reply | none | Caution | Orange band, values dashed (v2 screen 11) | Once |
 | 1 | Coolant alarm | Coolant 110 °C or more | Below 107 °C | 2 s | Alarm | Full screen, red (v2 screen 4) | Repeats |
-| 2 | Over-voltage | Battery above 15.0 V | 14.8 V or less | 2 s | Alarm | Red band (v2 screen 8) | Once |
-| 3 | Over-rev | Above 6000 r/min | Below 5800 r/min | none | Alarm | Red band, red segments blink (v2 screen 10) | Repeats |
-| 4 | Misfire code | Stored or pending P0300 to P0304 | Code gone | none | Alarm | Red band (new) | Once |
+| 2 | Over-voltage | Battery above 15.0 V | 14.8 V or less | 2 s | Alarm | Full screen, red | Once |
+| 3 | Over-rev | Above 6000 r/min | Below 5800 r/min | none | Alarm | Full screen, red | Repeats |
+| 4 | Misfire code | Stored or pending P0300 to P0304 | Code gone | none | Alarm | Full screen, red | Once |
 | 5 | Coolant caution | Coolant 105 °C or more | Below 102 °C | 2 s | Caution | Orange band (v2 screen 3) | Once |
 | 6 | Charging fault | Above 500 r/min and battery under 12.6 V (`WARN_CHARGE_ON_V`) | 12.6 V or more, or engine stopped | 60 s in a row (`WARN_CHARGE_HOLD_MS`) | Caution | Orange band (v2 screen 7), stays while it holds | Once per drive, no confirm when it clears |
 | 7 | Low battery, engine off | Under 50 r/min and battery under 11.8 V | 12.0 V or more, or engine started | 2 s | Caution | Full screen, orange (v2 screen 6) | Once |

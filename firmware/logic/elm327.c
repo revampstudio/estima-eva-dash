@@ -268,7 +268,7 @@ uint32_t elm_backoff_ms(unsigned attempt)
 
 /* what the outstanding request is for */
 enum {
-    Q_NONE = 0, Q_AT, Q_RESET, Q_CONNECT,
+    Q_NONE = 0, Q_AT, Q_RESET, Q_CONNECT, Q_TIMING,
     Q_RPM, Q_SPEED, Q_COOLANT, Q_IAT, Q_THROTTLE, Q_STFT, Q_LTFT, Q_O2,
     Q_BATT, Q_STATUS, Q_STORED, Q_PENDING
 };
@@ -278,10 +278,16 @@ static const struct { uint8_t pid; uint16_t bit; } s_pid_q[] = {
     [Q_IAT] = { 0x0F, CAR_F_IAT }, [Q_THROTTLE] = { 0x11, CAR_F_THROTTLE }, [Q_STFT] = { 0x06, CAR_F_STFT },
     [Q_LTFT] = { 0x07, CAR_F_LTFT }, [Q_O2] = { 0x14, CAR_F_O2 } };
 
-/* eight slots a round: RPM three times, speed twice, coolant and battery once, and one slot that
- * takes turns through everything else (the same pattern sim/sim_data.c's demo drive imitates) */
-static const uint8_t s_slot[8] = { Q_RPM, Q_SPEED, Q_BATT, Q_RPM, Q_COOLANT, Q_SPEED, Q_RPM, Q_NONE };
-static const uint8_t s_rest[] = { Q_THROTTLE, Q_IAT, Q_STFT, Q_LTFT, Q_O2, Q_STATUS, Q_STORED, Q_PENDING };
+/* Keep the original RPM and speed cadence. Read throttle every pass,
+ * coolant on the first pass and battery on the second. The 16-slot cycle
+ * divides 2^32 exactly, including a retry across poll_n rollover.
+ * Mode 03 and 07 may return multiple lines and must stay unsuffixed. */
+static const uint8_t s_slot[] = {
+    Q_RPM, Q_SPEED, Q_THROTTLE, Q_RPM, Q_COOLANT, Q_SPEED, Q_RPM, Q_NONE,
+    Q_RPM, Q_SPEED, Q_THROTTLE, Q_RPM, Q_BATT,    Q_SPEED, Q_RPM, Q_NONE
+};
+#define SLOT_COUNT (sizeof s_slot / sizeof s_slot[0])
+static const uint8_t s_rest[] = { Q_IAT, Q_STFT, Q_LTFT, Q_O2, Q_STATUS, Q_STORED, Q_PENDING };
 #define REST_COUNT ((uint8_t)(sizeof s_rest / sizeof s_rest[0]))
 
 static const char *const s_profile_ib[ELM_PROFILE_COUNT] = { "ATIB 96", "ATIB 96", "ATIB 10" };
@@ -346,17 +352,26 @@ static const char *init_step(elm_link_t *l, uint32_t now)
 static const char *poll_step(elm_link_t *l, const car_data_t *car, uint32_t now)
 {
     static const char hex[] = "0123456789ABCDEF";
-    for (int tries = 0; tries < 8 + REST_COUNT; tries++) {
-        uint8_t q = s_slot[l->poll_n++ % 8u];
-        if (q == Q_NONE) q = s_rest[l->rest_n++ % REST_COUNT];
+    /* Leave 5-baud init alone. Tighten the adapter timeout to 128 ms only once
+     * connected. If advertised data then fails, restore normal timing (200 ms)
+     * and plain requests for the remainder of this connection. */
+    static const char *const timing[] = { "ATAT2", "ATST20", "ATAT1", "ATST32" };
+    if (l->timing_step < (l->plain_pid ? 4 : 2))
+        return send(l, timing[l->timing_step++], Q_TIMING, ELM_TIMEOUT_AT_MS, now);
+    for (unsigned tries = 0; tries < SLOT_COUNT; tries++) {
+        uint8_t q = s_slot[l->poll_n++ % SLOT_COUNT];
+        if (q == Q_NONE) {
+            q = s_rest[l->rest_n];
+            l->rest_n = (l->rest_n + 1u) % REST_COUNT;
+        }
         switch (q) {
             case Q_BATT:    return send(l, "ATRV", q, ELM_TIMEOUT_AT_MS, now);
-            case Q_STATUS:  return send(l, "0101", q, ELM_TIMEOUT_OBD_MS, now);
+            case Q_STATUS:  return send(l, l->plain_pid ? "0101" : "01011", q, ELM_TIMEOUT_OBD_MS, now);
             case Q_STORED:  return send(l, "03", q, ELM_TIMEOUT_OBD_MS, now);
             case Q_PENDING: return send(l, "07", q, ELM_TIMEOUT_OBD_MS, now);
             default: {
                 if (!(car->supported & s_pid_q[q].bit)) continue;      /* the ECU does not offer it */
-                char c[5] = { '0', '1', hex[s_pid_q[q].pid >> 4], hex[s_pid_q[q].pid & 15], 0 };
+                char c[6] = { '0', '1', hex[s_pid_q[q].pid >> 4], hex[s_pid_q[q].pid & 15], l->plain_pid ? 0 : '1', 0 };
                 return send(l, c, q, ELM_TIMEOUT_OBD_MS, now);
             }
         }
@@ -409,7 +424,17 @@ static void handle_reply(elm_link_t *l, car_data_t *car, const elm_reply_t *r, u
     if (r->kind != ELM_R_DATA && r->kind != ELM_R_OK && r->kind != ELM_R_ID && r->kind != ELM_R_VOLTS)
         l->last_error = r->kind;
 
+    if (!l->plain_pid && ((q == Q_STATUS && r->kind == ELM_R_UNKNOWN_CMD) || (q >= Q_RPM && q <= Q_O2)) &&
+        (r->kind == ELM_R_UNKNOWN_CMD || r->kind == ELM_R_NO_DATA || r->kind == ELM_R_EMPTY)) {
+        l->plain_pid = true;
+        l->poll_n--;  /* retry this slot once without suffix before counting a miss */
+        if (q == Q_STATUS) l->rest_n = (l->rest_n + REST_COUNT - 1u) % REST_COUNT;
+        return;
+    }
+
     switch (q) {
+        case Q_TIMING:                      /* optional on clones */
+            break;
         case Q_RESET:                       /* any prompt will do; keep the version if it gave one */
             if (r->kind == ELM_R_ID) memcpy(l->version, r->text, sizeof l->version);
             car->link_stage = CAR_LINK_ADAPTER;

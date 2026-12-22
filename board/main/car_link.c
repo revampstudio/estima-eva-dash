@@ -155,7 +155,7 @@ static int tcp_open(void)
 static bool session(int fd)
 {
     bool reached = false, told_clone = false;
-    uint32_t last_stats = link_ms();
+    uint32_t last_stats = link_ms(), previous_good = 0;
     char buf[128];
 
     xSemaphoreTake(s_mux, portMAX_DELAY);
@@ -168,6 +168,8 @@ static bool session(int fd)
         const elm_link_state_t state = elm_link_state(&s_link);
         if (state == ELM_LINK_POLL && !reached) {
             reached = true;
+            last_stats = link_ms();
+            previous_good = s_link.good;
             s_car.reconnect_try = 0;
             ESP_LOGI(TAG, "ECU answers: %s, K-line setting %d, values offered 0x%03x", s_link.version, s_link.profile, s_car.supported);
         }
@@ -205,9 +207,14 @@ static bool session(int fd)
         }
         if (xEventGroupGetBits(s_events) & BIT_DISCONNECT) { ESP_LOGW(TAG, "WiFi dropped"); return reached; }
 
-        if (link_ms() - last_stats >= 30000u) {
-            last_stats = link_ms();
-            ESP_LOGI(TAG, "requests answered %u, unanswered %u; rpm %.0f, coolant %.0f C, %.1f V",
+        uint32_t now = link_ms();
+        if (reached && now - last_stats >= 30000u) {
+            /* Measure real ECU throughput (not adapter voltage or AT commands). */
+            double rate = (s_link.good - previous_good) * 1000.0 / (now - last_stats);
+            previous_good = s_link.good;
+            last_stats = now;
+            ESP_LOGI(TAG, "ECU %.1f replies/s (%s), answered %u, unanswered %u; rpm %.0f, coolant %.0f C, %.1f V",
+                     rate, s_link.plain_pid ? "plain" : "one-line",
                      (unsigned)s_link.good, (unsigned)s_link.bad, (double)s_car.rpm, (double)s_car.coolant_c, (double)s_car.batt_v);
         }
     }

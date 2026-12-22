@@ -186,6 +186,7 @@ static struct {
     bool headers;               /* answer with KWP headers (as if ATH1 had been left on)              */
     bool ecu_dead;              /* ignition off: every request gets NO DATA                           */
     bool adapter_dead;          /* nothing comes back at all                                          */
+    bool reject_suffix;
     bool no_rpm_reply;          /* the ECU ignores 010C only                                          */
     bool lf;                    /* CR LF line ends                                                    */
     int  hdr, ib;               /* what the adapter has been told                                     */
@@ -229,6 +230,13 @@ static const char *adapter(const char *cmd)
     char line[80];
     if (s_car.adapter_dead) return NULL;
 
+    char pid[5];
+    if (!strncmp(cmd, "01", 2) && strlen(cmd) == 5 && cmd[4] == '1') {
+        if (s_car.reject_suffix) return "?\r>";
+        memcpy(pid, cmd, 4); pid[4] = 0;
+        cmd = pid;
+    }
+    if (!strncmp(cmd, "ATAT", 4) || !strncmp(cmd, "ATST", 4)) return "OK\r>";
     if (strcmp(cmd, "ATZ") == 0) {
         s_car.echo = true; s_car.hdr = 0; s_car.ib = 10; s_car.bus_up = false;
         strcpy(body, "\r\rELM327 v1.5\r");
@@ -348,11 +356,29 @@ static void test_link(void)
     CHECK(now - car.last_rx_ms <= 300);
     CHECK(count_cmd("ATZ") == 1);                                            /* no re-init while all is well */
 
-    TEST("link: RPM is asked for most often, then speed, then coolant and battery");
-    int rpm = count_cmd("010C"), spd = count_cmd("010D"), cool = count_cmd("0105"), batt = count_cmd("ATRV");
-    CHECK(rpm >= 3 * cool - 3 && rpm > spd && spd >= 2 * cool - 2 && cool >= 8 && batt >= 8);
-    CHECK(count_cmd("0111") >= 1 && count_cmd("010F") >= 1 && count_cmd("0106") >= 1 && count_cmd("0107") >= 1);
-    CHECK(count_cmd("0114") >= 1 && count_cmd("0101") >= 1 && count_cmd("03") >= 1 && count_cmd("07") >= 1);
+    TEST("link: RPM and speed keep their cadence, throttle every pass, coolant and battery alternate");
+    int rpm = count_cmd("010C1"), spd = count_cmd("010D1"), cool = count_cmd("01051"), batt = count_cmd("ATRV");
+    CHECK(!strcmp(s_cmds[8], "ATAT2") && !strcmp(s_cmds[9], "ATST20"));
+    CHECK(rpm == 30 && spd == 20 && count_cmd("01111") == 10 && cool == 5 && batt == 5);
+    CHECK(count_cmd("01111") >= 1 && count_cmd("010F1") >= 1 && count_cmd("01061") >= 1 && count_cmd("01071") >= 1);
+    CHECK(count_cmd("01141") >= 1 && count_cmd("01011") >= 1 && count_cmd("03") >= 1 && count_cmd("07") >= 1);
+
+    CHECK(first_cmd("01051") == 14 && first_cmd("ATRV") == 22);
+    TEST("link: slot and slow rotation rollover");
+    l.poll_n = UINT32_MAX;
+    l.rest_n = 6;
+    s_ncmd = 0;
+    run(&l, &car, &now, 900, 100, 0);
+    CHECK(s_ncmd == 9 && !strcmp(s_cmds[0], "07") && !strcmp(s_cmds[1], "010C1"));
+    CHECK(!strcmp(s_cmds[5], "01051") && !strcmp(s_cmds[8], "010F1"));
+
+    TEST("link: suffix rejection retries only once and restores plain commands");
+    fresh(&l, &car, &now);
+    s_car.reject_suffix = true;
+    run(&l, &car, &now, 9000, 100, 0);
+    CHECK(count_cmd("010C1") == 1 && count_cmd("010C") >= 20 && l.bad == 0);
+    CHECK(count_cmd("ATAT1") == 1 && count_cmd("ATST32") == 1 && car.valid == CAR_F_ALL);
+    CHECK(count_cmd("0101") == 1 && count_cmd("03") == 1 && count_cmd("07") == 1);
 
     TEST("link: the same with the answers arriving one byte at a time, CR LF, headers on");
     fresh(&l, &car, &now);
@@ -463,9 +489,13 @@ static void test_link(void)
         const char *tx;
         do {
             tx = elm_link_poll(&l, &car, now);
-            if (tx && strcmp(tx, "010C\r") != 0) { const char *a = adapter(l.cmd); elm_link_rx(&l, &car, a, strlen(a), now); tx = NULL; }
+            if (tx && strcmp(tx, "010C1\r") != 0) { const char *a = adapter(l.cmd); elm_link_rx(&l, &car, a, strlen(a), now); tx = NULL; }
             now += 10;
         } while (!tx);
+        elm_link_rx(&l, &car, "NO DATA\r\r>", 10, now);
+        CHECK(l.plain_pid && l.bad == 0);
+        run(&l, &car, &now, 200, 100, 0);
+        CHECK(!strcmp(elm_link_poll(&l, &car, now), "010C\r"));
         elm_link_rx(&l, &car, "NO DATA\r\r>", 10, now);
         CHECK((car.valid & CAR_F_RPM) && elm_link_state(&l) == ELM_LINK_POLL && l.bad == 1);
     }
@@ -477,7 +507,7 @@ static void test_link(void)
         const char *tx;
         do {                                                                 /* run on until 0105 goes out */
             tx = elm_link_poll(&l, &car, now);
-            if (tx && strcmp(tx, "0105\r") != 0) { const char *a = adapter(l.cmd); elm_link_rx(&l, &car, a, strlen(a), now); tx = NULL; }
+            if (tx && strcmp(tx, "01051\r") != 0) { const char *a = adapter(l.cmd); elm_link_rx(&l, &car, a, strlen(a), now); tx = NULL; }
             now += 10;
         } while (!tx);
         float before = car.coolant_c;
@@ -494,8 +524,8 @@ static void test_link(void)
     car.supported = CAR_F_RPM | CAR_F_COOLANT | CAR_F_BATT;                  /* as if PID 00 had said so */
     s_ncmd = 0;
     run(&l, &car, &now, 6000, 100, 0);
-    CHECK(count_cmd("010C") > 10 && count_cmd("0105") > 3 && count_cmd("ATRV") > 3);
-    CHECK(count_cmd("010D") == 0 && count_cmd("0111") == 0 && count_cmd("0114") == 0 && count_cmd("010F") == 0);
+    CHECK(count_cmd("010C1") > 10 && count_cmd("01051") > 3 && count_cmd("ATRV") > 3);
+    CHECK(count_cmd("010D1") == 0 && count_cmd("01111") == 0 && count_cmd("01141") == 0 && count_cmd("010F1") == 0);
 
     TEST("link: an over-long answer does not overrun the buffer");
     fresh(&l, &car, &now);

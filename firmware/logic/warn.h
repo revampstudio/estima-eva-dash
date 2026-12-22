@@ -40,6 +40,7 @@ typedef struct {
 typedef struct {
     warn_state_t top;           /* the state that owns the screen                                  */
     warn_level_t level;         /* its level                                                       */
+    bool         alarm_screen;  /* full red layout, independent of severity and sound */
     uint32_t     active;        /* bit (1 << warn_state_t) for every state that is active          */
     uint8_t      new_codes;     /* stored fault codes seen for the first time on this tick         */
     uint32_t     codes_shown_ms;/* how long the check-engine page has been on screen this showing   */
@@ -70,7 +71,7 @@ typedef struct {
     bool     boot_all_ok;
     bool     bad[CAR_FIELD_COUNT];
     uint32_t bad_since[CAR_FIELD_COUNT];
-    struct { bool active, timing; uint32_t since; } rule[WARN_STATE_COUNT];
+    struct { bool active, timing; uint32_t since, flash_left_ms; } rule[WARN_STATE_COUNT];
     int8_t   o2_side;           /* -1 unknown, 0 lean side, 1 rich side                            */
     uint16_t seen_dtc[CAR_DTC_MAX];
     uint8_t  seen_count;

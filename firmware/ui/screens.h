@@ -15,7 +15,7 @@ void scr_normal_create(lv_obj_t *panel);       /* normal driving + every band / 
 void scr_normal_enter(bool sweep);             /* sweep: gauges rise from zero (after the self-check) */
 void scr_normal_update(const car_data_t *car, const warn_out_t *out, bool still);
 
-void scr_alarm_create(lv_obj_t *panel);        /* coolant alarm, full screen */
+void scr_alarm_create(lv_obj_t *panel);        /* emergencies and initial caution flash */
 void scr_alarm_enter(void);
 void scr_alarm_update(const car_data_t *car, const warn_out_t *out);
 

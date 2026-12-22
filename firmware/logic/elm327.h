@@ -9,7 +9,7 @@
  *
  *   elm_link_start(&l, &car, now);                  after the socket opens (and after every reconnect)
  *   loop:
- *     cmd = elm_link_poll(&l, &car, now);           non-NULL: send these bytes ("010C\r")
+ *     cmd = elm_link_poll(&l, &car, now);           non-NULL: send these bytes ("010C1\r")
  *     n = recv(...);  elm_link_rx(&l, &car, buf, n, now);
  *     if (elm_link_state(&l) == ELM_LINK_FAILED)    close, wait elm_backoff_ms(try), reconnect, start again
  *
@@ -129,6 +129,8 @@ typedef struct {
     char        rx[ELM_RX_MAX];
     uint16_t    rx_len;
     uint32_t    poll_n;             /* poll slots handed out                                    */
+    uint8_t     timing_step;        /* optional fast timing setup after the bus opens           */
+    bool        plain_pid;          /* clone rejected the expected-response suffix               */
     uint8_t     rest_n;             /* position in the slow rotation                            */
     uint8_t     cur;                /* what the outstanding request is for (internal)           */
     uint8_t     fail_streak;        /* failed ECU requests in a row                             */

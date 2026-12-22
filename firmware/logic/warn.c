@@ -286,6 +286,9 @@ void warn_init(warn_ctx_t *ctx)
 {
     memset(ctx, 0, sizeof *ctx);
     ctx->o2_side = -1;
+    for (int s = WARN_NORMAL + 1; s < WARN_STATE_COUNT; s++)
+        if (s_rules[s].level == WARN_LEVEL_CAUTION && s != WARN_CHECK_ENGINE)
+            ctx->rule[s].flash_left_ms = WARN_CAUTION_FLASH_MS;
 }
 
 static bool seen_before(const warn_ctx_t *ctx, uint16_t code)
@@ -314,6 +317,10 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
     memset(out, 0, sizeof *out);
     out->sound_loop = WARN_NORMAL;
     ctx->prev_now = now;
+
+    /* Charge only the visible caution. A higher priority alert pauses the intro. */
+    uint32_t *left = &ctx->rule[ctx->prev_top].flash_left_ms;
+    *left -= dt < *left ? dt : *left;
 
     /* the check-engine page uses up its time only while it is the screen the driver sees */
     if (ctx->prev_top == WARN_CHECK_ENGINE) {
@@ -453,6 +460,16 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
     out->top = WARN_NORMAL;
     uint8_t best = 255;
     for (int s = WARN_NORMAL + 1; s < WARN_STATE_COUNT; s++) {
+        /* A manual code review is not a new fault. The first code is also
+         * shown during the intro, so it still gets the full page interval. */
+        if (s_rules[s].level == WARN_LEVEL_CAUTION) {
+            if (s == WARN_CHECK_ENGINE) {
+                if (out->new_codes) ctx->rule[s].flash_left_ms = WARN_CAUTION_FLASH_MS;
+                else if (!ctx->rule[s].active) ctx->rule[s].flash_left_ms = 0;
+            } else if (!ctx->rule[s].active) {
+                ctx->rule[s].flash_left_ms = WARN_CAUTION_FLASH_MS;
+            }
+        }
         if (!ctx->rule[s].active) continue;
         out->active |= 1u << s;
         if (lost && s != WARN_LINK_LOST) continue;      /* hidden under the link-lost layer */
@@ -460,6 +477,7 @@ void warn_update(warn_ctx_t *ctx, const car_data_t *c, warn_out_t *out)
     }
     if (out->top == WARN_NORMAL) out->active |= 1u << WARN_NORMAL;
     out->level = s_rules[out->top].level;
+    out->alarm_screen = out->level == WARN_LEVEL_ALARM || ctx->rule[out->top].flash_left_ms != 0;
     if (s_rules[out->top].sound == WARN_SOUND_REPEAT) out->sound_loop = out->top;
     out->codes_shown_ms = ctx->codes_shown_ms;
     if (out->top == WARN_ENGINE_NOT_STARTED && ctx->prev_top != WARN_ENGINE_NOT_STARTED && !ctx->chime_spent) {

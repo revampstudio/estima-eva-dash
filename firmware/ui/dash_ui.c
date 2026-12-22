@@ -61,8 +61,14 @@ void dash_ui_set_still(bool still)
 
 void dash_ui_update(const car_data_t *car, const warn_out_t *out)
 {
-    int show = out->top == WARN_BOOT ? P_BOOT : out->top == WARN_COOLANT_ALARM ? P_ALARM :
+    int show = out->top == WARN_BOOT ? P_BOOT : out->alarm_screen ? P_ALARM :
                out->top == WARN_LOW_BATTERY ? P_LOWBATT : out->top == WARN_CHECK_ENGINE ? P_DTC : P_NORMAL;
+    static warn_state_t previous;
+    if (show == P_ALARM && s_shown == P_ALARM && previous != out->top) {
+        ui_blink_restart(car->now_ms);
+        scr_alarm_enter();
+    }
+    previous = out->top;
     bool entered = show != s_shown;
     if (entered) {
         ui_blink_restart(car->now_ms);  /* a new screen arrives with everything lit, then starts to blink */

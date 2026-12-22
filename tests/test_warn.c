@@ -84,6 +84,43 @@ static void test_coolant(void)
     RUN(s, 600); TOP(s, WARN_COOLANT_ALARM);
 }
 
+static void test_alarm_screen(void)
+{
+    static sim_t s;
+    TEST("caution flashes for 3500 ms, without changing severity or looping sound");
+    fresh(&s);
+    CHECK(!s.out.alarm_screen);
+    s.car.coolant_c = 105; RUN(s, 2000);
+    CHECK(s.out.alarm_screen && s.out.level == WARN_LEVEL_CAUTION && s.out.sound_loop == WARN_NORMAL);
+    RUN(s, 3499); CHECK(s.out.alarm_screen);
+    RUN(s, 1); TOP(s, WARN_COOLANT_CAUTION); CHECK(!s.out.alarm_screen);
+    s.car.rpm = 6100; RUN(s, 9000);
+    TOP(s, WARN_OVER_REV); CHECK(s.out.alarm_screen && s.out.sound_loop == WARN_OVER_REV);
+    s.car.rpm = 2100; RUN(s, 100);
+    TOP(s, WARN_COOLANT_CAUTION); CHECK(!s.out.alarm_screen && s.out.sound_loop == WARN_NORMAL);
+    s.car.coolant_c = 100; RUN(s, 100);
+    s.car.coolant_c = 105; RUN(s, 2000); CHECK(s.out.alarm_screen);
+    s.car.coolant_c = 100; RUN(s, 1); CHECK(!s.out.alarm_screen);
+
+    TEST("alarm persists and interrupted caution gets its remaining visible time");
+    fresh(&s);
+    s.car.coolant_c = 110; RUN(s, 10000);
+    TOP(s, WARN_COOLANT_ALARM); CHECK(s.out.alarm_screen);
+    s.car.coolant_c = 106; RUN(s, 1000); CHECK(s.out.alarm_screen);
+    s.car.batt_v = 16; RUN(s, 8000);
+    TOP(s, WARN_OVER_VOLTAGE); CHECK(s.out.alarm_screen && s.out.sound_loop == WARN_NORMAL);
+    s.car.batt_v = 14; RUN(s, 499); CHECK(s.out.alarm_screen);
+    RUN(s, 1); CHECK(!s.out.alarm_screen);
+
+    TEST("new fault code flashes, saved code review does not");
+    fresh(&s);
+    s.car.dtc[0] = 0x0420; s.car.dtc_count = 1; RUN(s, 0); CHECK(s.out.alarm_screen);
+    RUN(s, 3500); TOP(s, WARN_CHECK_ENGINE); CHECK(!s.out.alarm_screen);
+    s.car.dtc[1] = 0x0123; s.car.dtc_count = 2; RUN(s, 1); CHECK(s.out.alarm_screen);
+    RUN(s, 10000); CHECK(!s.out.alarm_screen);
+    warn_show_codes(&s.warn); RUN(s, 1); TOP(s, WARN_CHECK_ENGINE); CHECK(!s.out.alarm_screen);
+}
+
 static void test_voltage(void)
 {
     static sim_t s;
@@ -985,6 +1022,7 @@ int main(void)
 {
     test_reachable();
     test_coolant();
+    test_alarm_screen();
     test_voltage();
     test_revs();
     test_added_sensors();
