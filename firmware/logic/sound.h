@@ -52,11 +52,10 @@ extern "C" {
     X(NOTICE,        "notice",        ONCE, 0.35f, "Engine not started: one soft chime when the notice first appears (again only after the engine has run)")
 
 /* Master volume: EVERY sound path (board speaker mixer, Mac simulator mixer, web page) scales each
- * sample by SOUND_MASTER_GAIN_PCT / 100 after mixing and before clipping. 40 % amplitude is about
- * -8 dB: halving the amplitude (-6 dB) sounds clearly quieter but not half as loud; about -10 dB
- * is the usual figure for "half as loud". -8 dB sits between the two. Integer maths only:
- * the mixed sample (at most 4 voices x 32767) times 40 stays far inside int32. */
-#define SOUND_MASTER_GAIN_PCT  40
+ * sample by SOUND_MASTER_GAIN_PCT / 100 after mixing and before clipping. 75 % amplitude is about
+ * -2.5 dB. Four full-scale voices times 75 fit in int32. Overlapping peaks may exceed
+ * int16, so the board and simulator clamp the result before writing samples. */
+#define SOUND_MASTER_GAIN_PCT  75
 
 static inline int32_t sound_master_gain(int32_t sample)
 {

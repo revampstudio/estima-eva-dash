@@ -927,12 +927,14 @@ static int file_has(const char *rel, const char *what)
 
 static void test_master_gain(void)
 {
-    TEST("master volume: one constant, 40 % amplitude (about -8 dB), integer maths without overflow");
-    CHECK(SOUND_MASTER_GAIN_PCT == 40);
-    CHECK(sound_master_gain(10000) == 4000 && sound_master_gain(-10000) == -4000);
-    CHECK(sound_master_gain(32767) == 13106 && sound_master_gain(-32768) == -13107);
-    CHECK(sound_master_gain(4 * 32767) == 52427);                /* four full-scale voices: no int32 overflow */
-    CHECK(sound_master_gain(2 * 29162) < 32767);                 /* two clips at their 0.89 peak: no clipping */
+    TEST("master volume: one constant, 75 % amplitude (about -2.5 dB), integer maths without overflow");
+    CHECK(SOUND_MASTER_GAIN_PCT == 75);
+    CHECK(sound_master_gain(10000) == 7500 && sound_master_gain(-10000) == -7500);
+    CHECK(sound_master_gain(32767) == 24575 && sound_master_gain(-32768) == -24576);
+    CHECK(sound_master_gain(4 * 32767) == 98301);                /* four full-scale voices: no int32 overflow */
+    CHECK(sound_master_gain(2 * 29162) == 43743);                /* overlapping peaks need the mixer clamp */
+    CHECK(file_has("board/main/audio.c", "v > 32767 ? 32767 : v < -32768 ? -32768 : v") == 1);
+    CHECK(file_has("sim/sim_sound.c", "v > 32767 ? 32767 : v < -32768 ? -32768 : v") == 1);
 
     TEST("master volume: applied on every sound path (board mixer, Mac simulator mixer, web page)");
     CHECK(file_has("board/main/audio.c", "v = sound_master_gain(v);") == 1);
