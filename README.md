@@ -1,8 +1,32 @@
 # estima-eva-dash
 
-NERV-style engine dashboard for a 2002 Toyota Estima (ACR30W).
+Evangelion / NERV-inspired ESP32-S3 OBD-II engine dashboard built for a 2002 Toyota Estima (ACR30W, 2AZ-FE), with a desktop SDL2 simulator, single-file browser WebAssembly simulator (`ui/simulator-web.html`), audio warnings, and an on-board flash trip logger.
 
-Status (7 Dec 2026): the UI is written in LVGL and runs in a Mac simulator and in a web browser (`ui/simulator-web.html`, one file, nothing to install). The board, speaker and OBD adapter arrived on 7 Dec. Firmware for the board is written and compiles (`board/`, a ready-to-flash image is in `board/dist/`), with a demo mode that needs no car and the ELM327 car link. **None of it has run on the real board, the adapter or the car yet.** To put it on the board: [FLASHING.md](FLASHING.md).
+Runs on a **GUITION ESP32-8048S050** (5" 800×480 RGB IPS panel, ESP32-S3, 8 MB PSRAM, 16 MB flash) connected to a **Wi-Fi ELM327 v1.5** OBD-II adapter. Tested and running live on hardware in both landscape and portrait builds (`board/dist/`). To flash it: [FLASHING.md](FLASHING.md).
+
+## Adapting this for your car
+
+Everything car-specific and adapter-specific is isolated in a few small files so you can adapt this dashboard to another vehicle or OBD-II reader without touching the UI or warning engine:
+
+1. **OBD-II adapter & Wi-Fi settings (`board/main/board_config.h`):**
+   - Change `ELM_WIFI_SSID` (default `"WIFI_OBDII"`), `ELM_WIFI_PASSWORD` (default `""`), `ELM_IP` (`"192.168.0.10"`), and `ELM_PORT` (`35000`) to match your Wi-Fi ELM327 dongle.
+   - Set `ELM_STATIC_IP` (e.g. `"192.168.0.11"`) if your adapter has no DHCP server.
+   - Set `DASH_MODE` (`DASH_MODE_AUTO`, `DASH_MODE_CAR`, or `DASH_MODE_DEMO`) and `DEMO_WITHOUT_ADAPTER` (`0` = stay dark until the adapter appears, `1` = run the demo drive on a desk).
+
+2. **OBD-II protocol / ECU init (`firmware/logic/elm327.c` — `init_step()`):**
+   - Out of the box, `init_step()` runs a **Toyota K-line (ISO 14230 / 5-baud)** init sequence (`ATIB 96`, `ATIIA 13`, `ATSH 8113F1`, `ATSP A4`, `ATSW00`, with two fallback headers in `s_profile_ib[]` / `s_profile_sh[]`) needed by early-2000s JDM Toyotas.
+   - **For a standard modern OBD-II / CAN car (most 2008+ vehicles):** replace the Toyota-specific `ATIB` / `ATIIA` / `ATSH` / `ATSP A4` / `ATSW00` steps in `init_step()` with `ATSP 0` (auto-detect protocol) or `ATSP 6` (ISO 15765-4 11-bit 500 kbps CAN), followed by `0100`.
+
+3. **Changing the reader input or polled PIDs (`firmware/logic/elm327.c` & `board/main/car_link.c`):**
+   - **Polled PIDs:** Standard Mode 01 PIDs live in `s_pid_q[]`, `s_slot[]` (high-rate loop: RPM, speed, throttle, coolant, battery), `s_rest[]` (slow loop: intake air, fuel trims, O2, MIL status, Mode `03`/`07` fault codes), and `elm_decode_pid()`. Any PID your ECU does not advertise in `0100` is skipped automatically.
+   - **Swapping the transport (BLE, UART/USB serial, or direct CAN/TWAI):** All screens, warning rules, sounds, and trip logging read only from the plain C `car_data_t` struct (`firmware/logic/car_data.h`). To use a Bluetooth/BLE dongle, wired serial ELM327, or an ESP32 TWAI/CAN transceiver instead of Wi-Fi TCP, replace `board/main/car_link.c` and populate `car_data_t` via `car_link_snapshot()` — no UI or logic changes required.
+
+4. **Engine thresholds & warning rules (`firmware/logic/warn_config.h`):**
+   - Every limit is in one header: coolant caution/alarm (`WARN_COOLANT_*`), redline (`WARN_OVERREV_ON_RPM`), high-rev shift chime (`WARN_HIGH_REV_ON_RPM`), alternator charging voltage (`WARN_CHARGE_ON_V` / `WARN_CHARGE_HOLD_MS`), and misfire cylinder range (`WARN_MISFIRE_DTC_FIRST..LAST` — change `0x0304` to `0x0306` for a 6-cylinder or `0x0308` for a V8).
+
+5. **Orientation, speaker volume & sounds:**
+   - Build landscape (`./board/build.sh`) or portrait (`./board/build.sh portrait`, rotation `90` or `270` via `DASH_PORTRAIT_ROTATION` in `board/main/board_config.h`).
+   - Adjust master volume via `SOUND_MASTER_GAIN_PCT` in `firmware/logic/sound.h`, or swap any `sounds/*.wav` clip (16-bit mono 22 050 Hz WAV).
 
 ## Try it
 

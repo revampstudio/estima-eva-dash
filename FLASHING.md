@@ -330,3 +330,7 @@ cd esp-idf && ./install.sh esp32s3
 ```
 
 The emulator run, for the record (not needed for flashing): `python $IDF_PATH/tools/idf_tools.py install qemu-xtensa`, then in `board/`: `idf.py -B /tmp/build-demo -DDASH_MODE=DEMO -DDASH_NO_VSYNC=1 build qemu --qemu-extra-args "-m 8M"`. `DASH_NO_VSYNC` exists only for that; `board/build.sh` always turns it off.
+
+## Flashing from an Android phone (USB-OTG)
+
+The board's CH340 USB-serial chip (`1a86:7523`) enumerates directly over USB-OTG on Android phones. You can flash `board/dist/eva-dash-esp32-8048s050-portrait.bin` (or the landscape `.bin`) at offset **`0x0`** at 921600 baud using an Android ESP flasher such as `AndroidEspTools` (`io.github.xerootg.esptools`).
