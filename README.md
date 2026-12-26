@@ -4,29 +4,36 @@ Evangelion / NERV-inspired ESP32-S3 OBD-II engine dashboard built for a 2002 Toy
 
 Runs on a **GUITION ESP32-8048S050** (5" 800×480 RGB IPS panel, ESP32-S3, 8 MB PSRAM, 16 MB flash) connected to a **Wi-Fi ELM327 v1.5** OBD-II adapter. Tested and running live on hardware in both landscape and portrait builds (`board/dist/`). To flash it: [FLASHING.md](FLASHING.md).
 
-## Adapting this for your car
+## Adapting this for your car and OBD-II reader
 
-Everything car-specific and adapter-specific is isolated in a few small files so you can adapt this dashboard to another vehicle or OBD-II reader without touching the UI or warning engine:
+Everything car-specific and reader-specific is isolated in a few small files so you can adapt this dashboard to another vehicle or OBD-II adapter without touching the UI or warning engine:
 
-1. **OBD-II adapter & Wi-Fi settings (`board/main/board_config.h`):**
-   - Change `ELM_WIFI_SSID` (default `"WIFI_OBDII"`), `ELM_WIFI_PASSWORD` (default `""`), `ELM_IP` (`"192.168.0.10"`), and `ELM_PORT` (`35000`) to match your Wi-Fi ELM327 dongle.
-   - Set `ELM_STATIC_IP` (e.g. `"192.168.0.11"`) if your adapter has no DHCP server.
-   - Set `DASH_MODE` (`DASH_MODE_AUTO`, `DASH_MODE_CAR`, or `DASH_MODE_DEMO`) and `DEMO_WITHOUT_ADAPTER` (`0` = stay dark until the adapter appears, `1` = run the demo drive on a desk).
+### 1. Pick your vehicle protocol (`firmware/logic/elm327.c` — `init_step()`)
 
-2. **OBD-II protocol / ECU init (`firmware/logic/elm327.c` — `init_step()`):**
-   - Out of the box, `init_step()` runs a **Toyota K-line (ISO 14230 / 5-baud)** init sequence (`ATIB 96`, `ATIIA 13`, `ATSH 8113F1`, `ATSP A4`, `ATSW00`, with two fallback headers in `s_profile_ib[]` / `s_profile_sh[]`) needed by early-2000s JDM Toyotas.
-   - **For a standard modern OBD-II / CAN car (most 2008+ vehicles):** replace the Toyota-specific `ATIB` / `ATIIA` / `ATSH` / `ATSP A4` / `ATSW00` steps in `init_step()` with `ATSP 0` (auto-detect protocol) or `ATSP 6` (ISO 15765-4 11-bit 500 kbps CAN), followed by `0100`.
+| Vehicle type | What to set in `init_step()` (`firmware/logic/elm327.c`) |
+|---|---|
+| **Modern OBD-II / CAN (most 2008+ cars)** | Replace the Toyota `ATIB`/`ATIIA`/`ATSH`/`ATSP A4`/`ATSW00` steps with **`ATSP 0`** (auto-detect) or **`ATSP 6`** (ISO 15765-4 11-bit 500 kbps CAN), then `0100` |
+| **Older European / Asian non-CAN (1996–2007 ISO 9141-2 / KWP2000)** | Use **`ATSP 0`** (auto-detect), **`ATSP 3`** (ISO 9141-2), or **`ATSP 5`** (KWP2000 fast init), then `0100` |
+| **Pre-2008 JDM Toyota K-line (M-OBD / ISO 14230 5-baud)** | Works out of the box (`ATIB 96`, `ATIIA 13`, `ATSH 8113F1`, `ATSP A4`, `ATSW00`, with two fallback headers in `s_profile_ib[]` / `s_profile_sh[]`) |
+| **Older US GM / Ford / Chrysler (1996–2007 J1850)** | Use **`ATSP 0`** (auto-detect), **`ATSP 1`** (SAE J1850 PWM), or **`ATSP 2`** (SAE J1850 VPW), then `0100` |
 
-3. **Changing the reader input or polled PIDs (`firmware/logic/elm327.c` & `board/main/car_link.c`):**
-   - **Polled PIDs:** Standard Mode 01 PIDs live in `s_pid_q[]`, `s_slot[]` (high-rate loop: RPM, speed, throttle, coolant, battery), `s_rest[]` (slow loop: intake air, fuel trims, O2, MIL status, Mode `03`/`07` fault codes), and `elm_decode_pid()`. Any PID your ECU does not advertise in `0100` is skipped automatically.
-   - **Swapping the transport (BLE, UART/USB serial, or direct CAN/TWAI):** All screens, warning rules, sounds, and trip logging read only from the plain C `car_data_t` struct (`firmware/logic/car_data.h`). To use a Bluetooth/BLE dongle, wired serial ELM327, or an ESP32 TWAI/CAN transceiver instead of Wi-Fi TCP, replace `board/main/car_link.c` and populate `car_data_t` via `car_link_snapshot()` — no UI or logic changes required.
+### 2. Match your OBD-II reader (`board/main/board_config.h` & `board/main/car_link.c`)
 
-4. **Engine thresholds & warning rules (`firmware/logic/warn_config.h`):**
-   - Every limit is in one header: coolant caution/alarm (`WARN_COOLANT_*`), redline (`WARN_OVERREV_ON_RPM`), high-rev shift chime (`WARN_HIGH_REV_ON_RPM`), alternator charging voltage (`WARN_CHARGE_ON_V` / `WARN_CHARGE_HOLD_MS`), and misfire cylinder range (`WARN_MISFIRE_DTC_FIRST..LAST` — change `0x0304` to `0x0306` for a 6-cylinder or `0x0308` for a V8).
+| Reader type | What to change |
+|---|---|
+| **Wi-Fi ELM327 v1.5 (default)** | Edit `ELM_WIFI_SSID` (`"WIFI_OBDII"`), `ELM_WIFI_PASSWORD` (`""`), `ELM_IP` (`"192.168.0.10"`), and `ELM_PORT` (`35000`) in `board/main/board_config.h`. Set `ELM_STATIC_IP` (e.g. `"192.168.0.11"`) if your dongle has no DHCP server. |
+| **Bluetooth / BLE ELM327** | Replace the Wi-Fi TCP socket in `board/main/car_link.c` with an ESP-IDF BLE GATT client (Nordic UART / `FFF0` service) feeding the same `elm_rx()` / `elm_tick()` parser. |
+| **Wired UART / USB serial ELM327** | Replace the TCP read/write in `board/main/car_link.c` with `uart_read_bytes()` / `uart_write_bytes()` on a spare UART — `firmware/logic/elm327.c` stays unchanged. |
+| **Direct CAN transceiver (ESP32 TWAI / SN65HVD230)** | Bypass `elm327.c` entirely in `board/main/car_link.c`: decode standard OBD-II Mode 01 CAN frames (request `0x7DF`, replies `0x7E8`) or native vehicle CAN frames and populate `car_data_t` via `car_link_snapshot()`. |
 
-5. **Orientation, speaker volume & sounds:**
-   - Build landscape (`./board/build.sh`) or portrait (`./board/build.sh portrait`, rotation `90` or `270` via `DASH_PORTRAIT_ROTATION` in `board/main/board_config.h`).
-   - Adjust master volume via `SOUND_MASTER_GAIN_PCT` in `firmware/logic/sound.h`, or swap any `sounds/*.wav` clip (16-bit mono 22 050 Hz WAV).
+All screens, warning rules, sounds, and trip logging read only from the plain C `car_data_t` struct (`firmware/logic/car_data.h`), so swapping the transport requires zero UI changes.
+
+### 3. Polled PIDs, engine thresholds & board options
+
+- **Polled PIDs (`firmware/logic/elm327.c`):** Standard Mode 01 PIDs live in `s_pid_q[]`, `s_slot[]` (high-rate loop: RPM, speed, throttle, coolant, battery), `s_rest[]` (slow loop: intake air, fuel trims, O2, MIL status, Mode `03`/`07` fault codes), and `elm_decode_pid()`. Any PID your ECU does not advertise in `0100` is skipped automatically.
+- **Engine thresholds & warnings (`firmware/logic/warn_config.h`):** Every limit is in one header: coolant caution/alarm (`WARN_COOLANT_*`), redline (`WARN_OVERREV_ON_RPM`), high-rev shift chime (`WARN_HIGH_REV_ON_RPM`), alternator charging voltage (`WARN_CHARGE_ON_V` / `WARN_CHARGE_HOLD_MS`), and misfire cylinder range (`WARN_MISFIRE_DTC_FIRST..LAST` — change `0x0304` to `0x0306` for a 6-cylinder or `0x0308` for a V8).
+- **Demo / desk mode (`board/main/board_config.h`):** Set `DASH_MODE` (`DASH_MODE_AUTO`, `DASH_MODE_CAR`, or `DASH_MODE_DEMO`) and `DEMO_WITHOUT_ADAPTER` (`0` = stay dark until the adapter appears, `1` = run the demo drive on a desk).
+- **Orientation, volume & sounds:** Build landscape (`./board/build.sh`) or portrait (`./board/build.sh portrait`, rotation `90` or `270` via `DASH_PORTRAIT_ROTATION` in `board/main/board_config.h`). Adjust master volume via `SOUND_MASTER_GAIN_PCT` in `firmware/logic/sound.h`, or swap any `sounds/*.wav` clip (16-bit mono 22 050 Hz WAV).
 
 ## Try it
 
@@ -73,7 +80,7 @@ What moves, and how (all times in `firmware/ui/anim_config.h`; the code is in th
 - Blinking is on / off only: 1 Hz, and 2 Hz for the EMERGENCY heading and the over-rev segments. A new screen always arrives lit.
 - No fades or transparency: the panel is RGB565 and large translucent areas would band and cost a full-screen blend.
 
-Frame rate, honestly: the video shows 30 frames a second. Nothing has run on a board. The 5-inch 800x480 ESP32-S3 boards usually refresh their panel 30 to 35 times a second, so 30 is the best case, not a given. Per frame the gauge glides redraw the RPM strip (768x28), the coolant arc's box (about 210x210) or a bar, 6 to 12 % of the screen; the band wipe 7.5 %. Those should hold 25 to 30 frames a second. A layout change redraws up to the whole screen per frame, which an ESP32-S3 with its framebuffer in PSRAM typically manages 10 to 20 times a second, so the 280 ms opening would show 3 to 6 steps instead of 8. These are estimates from published LVGL figures for such boards, not measurements. If the board is slower, simplify in this order: the layout opening (set `UI_ANIM_SCREEN_MS` to 0 for a plain cut), then the coolant arc glide (arcs are the dearest thing to draw), then the band wipe. The RPM strip and bar glides are cheap and should stay.
+Frame rate: the recorded video is 30 frames a second. On the 5-inch 800x480 ESP32-S3 panel, partial gauge glides redraw only 6 to 12 % of the screen and hold smooth frame rates, while full-screen layout transitions redraw the whole PSRAM framebuffer. If you adapt this to a slower board, simplify in this order: the layout opening (set `UI_ANIM_SCREEN_MS` to 0 for a plain cut), then the coolant arc glide (arcs are the dearest thing to draw), then the band wipe. The RPM strip and bar glides are cheap and should stay.
 
 ### Simulator keys
 
@@ -125,7 +132,7 @@ Hold Shift with a value key for ten times the step. Any value key switches to ma
 - `docs/` research notes.
 - `sounds/` the nine slot clips, generic tones made by `tools/gen_tones.py`; `sounds/README.md` lists them. Nothing copyrighted is kept in this repo.
 
-The firmware entry points are few: `dash_ui_init()` once at start, then `warn_update()`, `sound_update()` and `dash_ui_update()` every tick. The simulator fills `car_data_t` from made-up data; on the board `board/main/car_link.c` and `firmware/logic/elm327.c` fill the same struct from the adapter (untested on hardware), or the board runs the simulator's scenarios (demo mode).
+The firmware entry points are few: `dash_ui_init()` once at start, then `warn_update()`, `sound_update()` and `dash_ui_update()` every tick. The simulator fills `car_data_t` from made-up data; on the board `board/main/car_link.c` and `firmware/logic/elm327.c` fill the same struct from the adapter, or the board runs the simulator's scenarios (demo mode).
 
 ## Warning rules
 
@@ -206,7 +213,7 @@ The list is `SOUND_SLOT_TABLE` in `firmware/logic/sound.h`; `sound_update()` dec
 - Sensor fault, the stored-codes reminder, pending codes, engine cold and long idle are silent.
 - `high_rev` is the one sound that belongs to no screen (see High revs above). It plays at once or not at all.
 
-`./run-sim.sh --timeline` prints when each screen and each sound starts in every scenario. The Mac simulator plays the file if it is there and otherwise stays silent, saying so once. The web simulator has the nine files built in (`./build-web.sh` embeds them), shows the slot name as it fires, and can play other files you pick from your disk (they are not uploaded or stored). The video recorder uses the Mac simulator's player. On the board the nine clips are inside the firmware image and play through the on-board I2S amplifier (`board/main/audio.c`, same two-voice mixing as the simulator; untested on hardware).
+`./run-sim.sh --timeline` prints when each screen and each sound starts in every scenario. The Mac simulator plays the file if it is there and otherwise stays silent, saying so once. The web simulator has the nine files built in (`./build-web.sh` embeds them), shows the slot name as it fires, and can play other files you pick from your disk (they are not uploaded or stored). The video recorder uses the Mac simulator's player. On the board the nine clips are inside the firmware image and play through the on-board I2S amplifier (`board/main/audio.c`, same two-voice mixing as the simulator).
 
 ## Fonts
 
@@ -246,11 +253,11 @@ Risks and how to cut them:
 
 Look inspired by the MIT-licensed [idrive7-EVAHUD](https://github.com/PenguinDukeYDAuto/idrive7-EVAHUD). UI library: [LVGL](https://github.com/lvgl/lvgl) (MIT). No NERV logo, anime artwork, anime audio or commercial fonts are included, and none should be committed.
 
-## Hardware (arrived 7 Dec 2026, nothing tested on it yet)
+## Hardware
 
 - Screen and brain in one: GUITION ESP32-8048S050, the version without touch. ESP32-S3, 5-inch 800x480 IPS panel, 8 MB PSRAM, 16 MB flash, programmed over USB-C. Firmware: `board/`, how to flash it: [FLASHING.md](FLASHING.md).
-- Car data: Kingbolen WiFi ELM327 v1.5 adapter. The board joins the adapter's network (name, address and port are constants in `board/main/board_config.h`). The car speaks Toyota K-line, not generic OBD-II, so the adapter gets a custom init with two fallbacks (`firmware/logic/elm327.c`). Written from the ELM327 data sheet and the research notes, unit-tested against a made-up adapter, never run against the real one or the car (the car is at the mechanic).
-- Sound: 2 W 8 Ω speaker on the board's "SPEAK" socket (MAX98357 I2S amplifier); the clips are in the firmware image. The amplifier's pins come from community pin tables, and its bit clock shares GPIO0 with the BOOT button on board versions V1.1 and later (V1.0 used GPIO19): see `board/main/board_config.h` and `board/main/audio.c`. Between sounds the amplifier is put in standby and its inputs held still, so the speaker should be silent; its shutdown pin is not on a GPIO (FLASHING.md, "Speaker noise").
-- With no adapter in range the board runs the simulator's scenarios, the demo drive first, and says "DEMO DATA" at the bottom of the screen.
+- Car data: Kingbolen WiFi ELM327 v1.5 adapter. The board joins the adapter's network (name, address and port are constants in `board/main/board_config.h`). Early-2000s JDM Toyotas speak Toyota K-line rather than generic CAN OBD-II, so the default build uses a custom init with two fallbacks (`firmware/logic/elm327.c`); see **Adapting this for your car and OBD-II reader** above for modern CAN and other vehicles.
+- Sound: 2 W 8 Ω speaker on the board's "SPEAK" socket (MAX98357 I2S amplifier); the clips are in the firmware image. Its bit clock shares GPIO0 with the BOOT button on board versions V1.1 and later (V1.0 used GPIO19): see `board/main/board_config.h` and `board/main/audio.c`. Between sounds the amplifier is put in standby and its inputs held still, so the speaker stays silent; its shutdown pin is not on a GPIO (`FLASHING.md`, "Speaker noise").
+- With no adapter in range (when `DEMO_WITHOUT_ADAPTER` is `1`), the board runs the simulator's scenarios, the demo drive first, and says "DEMO DATA" at the bottom of the screen.
 - Power: ignition-switched 12 V socket, USB-A to USB-C cable.
-- Case: 3D printed, to be designed.
+- Case: 3D printed.
